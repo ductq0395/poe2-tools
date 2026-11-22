@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>PoE2 tools (local)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#14151a; --panel:#1d1f26; --line:#2c2f39; --text:#e4e1d8; --muted:#8d8a80; --gold:#c8a25a; --green:#6fbf73; --red:#d9645b; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; align-items:center; gap:24px; padding:14px 24px; border-bottom:1px solid var(--line); background:var(--panel); flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0; color:var(--gold); letter-spacing:.5px; }
+  .big { font-size:26px; font-weight:600; }
+  .muted { color:var(--muted); }
+  nav { display:flex; gap:4px; padding:0 24px; border-bottom:1px solid var(--line); background:var(--panel); }
+  nav button { background:none; border:none; color:var(--muted); padding:10px 14px; cursor:pointer; border-bottom:2px solid transparent; font-size:14px; }
+  nav button.on { color:var(--text); border-color:var(--gold); }
+  main { padding:20px 24px; max-width:1400px; }
+  main.wide { max-width:none; }
+  button.btn.sm { padding:3px 9px; font-size:12px; white-space:nowrap; }
+  .ov-wrap { display:grid; grid-template-columns:minmax(0,1400px); gap:16px; align-items:start; }
+  .ov-main { min-width:0; }
+  #farmCard { margin-bottom:0; }
+  @media (min-width:1950px) {
+    .ov-wrap { grid-template-columns:minmax(0,1400px) minmax(480px,820px); }
+    #farmCard { position:sticky; top:12px; max-height:calc(100vh - 24px); overflow:auto; }
+  }
+  .tf-wrap { display:grid; grid-template-columns:1fr; gap:16px; align-items:start; }
+  .tf-wrap > .card { margin-bottom:0; min-width:0; }
+  #tfFrame { width:100%; height:calc(100vh - 190px); min-height:600px; }
+  @media (min-width:1900px) {
+    .tf-wrap { grid-template-columns:minmax(0,1fr) 600px; }
+    #tfSide { position:sticky; top:12px; max-height:calc(100vh - 24px); overflow:auto; }
+    #tfSide .tf-inputs { flex-direction:column; align-items:stretch !important; }
+    #tfSide .tf-inputs > div { min-width:0 !important; }
+  }
+  section { display:none; } section.on { display:block; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:16px; margin-bottom:16px; }
+  .row { display:flex; gap:16px; flex-wrap:wrap; } .row > .card { flex:1; min-width:320px; }
+  button.btn { background:#2a2d36; color:var(--text); border:1px solid #3a3e4a; border-radius:6px; padding:7px 14px; cursor:pointer; }
+  button.btn:hover { border-color:var(--gold); } button.gold { background:var(--gold); color:#111; border-color:var(--gold); font-weight:600; }
+  button.btn:disabled { opacity:.5; cursor:default; }
+  table { width:100%; border-collapse:collapse; } th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:500; font-size:12px; text-transform:uppercase; } td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
+  td img { width:28px; height:28px; object-fit:contain; vertical-align:middle; }
+  tr.click { cursor:pointer; } tr.click:hover, tr.sel { background:#262933; }
+  input, select { background:#111217; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font:inherit; }
+  label { display:block; margin:10px 0 4px; color:var(--muted); font-size:12px; }
+  .pos { color:var(--green); } .neg { color:var(--red); }
+  .pill { display:inline-block; font-size:11px; padding:1px 8px; border-radius:10px; background:#2a2d36; color:var(--muted); }
+  .tabgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:6px; max-height:360px; overflow:auto; }
+  .tabgrid label { display:flex; gap:6px; align-items:center; margin:0; color:var(--text); font-size:13px; background:#16171c; padding:5px 8px; border-radius:5px; }
+  #status { font-size:13px; } .err { color:var(--red); }
+  .bt-wrap { display:grid; grid-template-columns:230px 1fr; gap:16px; align-items:start; }
+  .tablist { display:flex; flex-direction:column; gap:2px; border:1px solid var(--line); border-radius:6px; padding:4px; background:var(--panel); max-height:70vh; overflow:auto; }
+  .ti { display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:4px; cursor:pointer; user-select:none; color:var(--muted); }
+  .ti.on { background:#4a5a1e; color:#f0e6c8; } .ti:hover { outline:1px solid var(--gold); } .ti.dim { opacity:.6; }
+  .ti .tn { flex:1; font-size:15px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .ti .tv { font-size:11px; text-align:right; }
+  .sw { display:inline-block; width:10px; height:10px; border-radius:2px; vertical-align:middle; flex:none; }
+  .sw.big { width:26px; height:26px; border-radius:5px; border:1px solid #ffffff22; }
+  .bd { display:grid; grid-auto-flow:column; grid-auto-columns:max-content; gap:10px 28px; }
+  .bdi { display:flex; align-items:center; gap:8px; cursor:pointer; } .bdi.off { opacity:.4; } .bdi b { font-weight:500; }
+  .bdn { color:var(--muted); font-size:12px; max-width:90px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .seg { display:flex; background:#111217; border-radius:6px; padding:3px; } .seg button { background:none; border:none; color:var(--muted); padding:4px 10px; border-radius:4px; cursor:pointer; font-size:13px; }
+  .seg button.on { background:#2a2d36; color:var(--text); font-weight:600; }
+  table.grid { border:1px solid var(--line); background:var(--panel); } table.grid td, table.grid th { padding:8px 10px; } th.sort { cursor:pointer; user-select:none; }
+  input[type=checkbox] { accent-color:#2b7bd6; width:16px; height:16px; }
+
+
+  main { max-width:none; }
+  .spark { display:inline-flex; align-items:flex-end; gap:1px; height:18px; vertical-align:middle; }
+  .spark span { width:5px; background:#555; }
+</style>
+</head>
+<body>
+<header>
+  <h1>PoE2 · local tools</h1>
+  <div><div class="muted">League</div><div id="hLeague">–</div></div>
+  <div><div class="muted">1 Divine</div><div id="hRate">–</div></div>
+  <div><div class="muted">Giá</div><a href="https://poe.ninja/poe2/economy" target="_blank" style="color:var(--text)">poe.ninja ↗</a></div>
+  <div id="fltBox"><a href="https://www.filterblade.xyz/?game=Poe2" target="_blank" class="muted" style="text-decoration:underline" title="Mở FilterBlade (PoE2)">Loot filter ↗</a><div id="fltState" class="muted">–</div></div>
+  <div style="flex:1"></div>
+  <div id="status" class="muted"></div>
+</header>
+<nav>
+  <button data-s="prices" class="on">Giá</button>
+  <button data-s="flip">Flip</button>
+  <button data-s="farm">Phiên farm</button>
+  <button data-s="glog">Map &amp; Trade</button>
+  <button data-s="patch">Patch game</button>
+  <button data-s="settings">Cài đặt</button>
+</nav>
+<main>
+  <section id="prices" class="on">
+    <div class="card">
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <select id="pType" onchange="pRender()"><option value="">Mọi loại</option></select>
+        <input id="pFind" placeholder="🔍 tên…" oninput="pRender()" style="width:220px">
+        <label style="margin:0">KL/ngày ≥ <input id="pVol" type="number" min="0" step="0.5" value="0" style="width:70px" oninput="pRender()"> div</label>
+        <div class="seg" id="pUnit"><button class="on" data-u="auto">Tự động</button><button data-u="div">div</button><button data-u="ex">exalted</button><button data-u="c">chaos</button></div>
+        <div style="flex:1"></div><span id="pState" class="muted" style="font-size:12px"></span>
+        <button class="btn" onclick="pLoad(true)">Làm mới</button>
+      </div>
+    </div>
+    <div class="card"><table id="pTable" class="grid"></table></div>
+  </section>
+  <section id="flip">
+    <div class="card">
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+        <b style="font-size:16px">Flip Currency Exchange</b>
+        <span class="muted">So giá mỗi món qua cặp <b>chaos</b> và cặp <b>divine</b> (poe.ninja). Lệch nhiều = mua bằng cặp rẻ, bán sang cặp đắt.</span>
+        <div style="flex:1"></div>
+        <span id="flState" class="muted"></span>
+        <button class="btn gold" id="flBtn" onclick="flScan()">Quét</button>
+      </div>
+      <div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:10px;align-items:center">
+        <label style="margin:0">Vốn <input id="flCap" type="number" min="0" step="1" style="width:70px" onchange="flSave()"> div</label>
+        <label style="margin:0">Lệch ≥ <input id="flSpread" type="number" min="0" step="1" style="width:60px" onchange="flSave()"> %</label>
+        <label style="margin:0">Khối lượng/ngày ≥ <input id="flVol" type="number" min="0" step="1" style="width:90px" onchange="flSave()"> div</label>
+        <label style="margin:0">Tối đa <input id="flMax" type="number" min="10" max="400" step="10" style="width:70px" onchange="flSave()"> món/lần quét</label>
+        <label style="margin:0;display:flex;gap:6px;align-items:center;color:var(--text)"><input type="checkbox" id="flStable" onchange="flRender()"> Chỉ món lệch ổn định (≥4/7 ngày)</label>
+      </div>
+      <div id="flTypes" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"></div>
+      <p class="muted" style="font-size:12px;margin:8px 0 0">Giá poe.ninja là trung bình, trễ tới 30 phút – trước khi đặt lệnh hãy giữ Alt rê vào <b>Market Ratio</b> trong game để xem giá thật.
+        Công cụ không đặt lệnh hộ. Tỉ lệ gợi ý làm tròn theo giá thị trường; đặt lệch chút về phía có lợi thì lời hơn nhưng khớp chậm hơn.</p>
+    </div>
+    <div class="card"><table id="flTable"></table></div>
+  </section>
+
+  <section id="farm">
+    <div class="row" style="align-items:flex-start">
+      <div class="card" style="flex:1;min-width:640px">
+        <b style="font-size:16px">Phiên farm</b>
+        <span class="muted" style="font-size:12px">– PoE2 chưa có API rương nên chưa chụp snapshot được: số map và thời gian lấy từ Client.txt, thu/chi bạn tự nhập (div).</span>
+        <div style="display:flex;gap:8px;align-items:center;margin-top:10px">
+          <input id="sessName" placeholder="Tên phiên" style="flex:1;min-width:0">
+          <input id="sessTag" list="sessTags" placeholder="Chiến thuật (Breach…)" style="width:170px"><datalist id="sessTags"></datalist>
+          <button class="btn gold" id="startBtn" onclick="sessStart()">Bắt đầu</button>
+          <button class="btn" id="stopBtn" onclick="sessStop()">Dừng</button>
+        </div>
+        <table id="sessTable" style="margin-top:10px"></table>
+      </div>
+      <div class="card" style="flex:0 0 560px">
+        <b>So sánh chiến thuật</b> <span class="muted" style="font-size:11px">(phiên đã dừng có nhập thu)</span>
+        <table id="tagTable" style="margin-top:6px"></table>
+      </div>
+    </div>
+  </section>
+  <section id="glog">
+    <div class="card">
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+        <div class="seg" id="glSeg"><button class="on" data-g="map">Map đã chạy</button><button data-g="trade">Trade</button></div>
+        <select id="glDays" onchange="glLoad()"><option value="0.5">12 giờ</option><option value="1" selected>Hôm nay (24 giờ)</option><option value="7">7 ngày</option><option value="30">30 ngày</option><option value="0">Tất cả</option></select>
+        <input id="glFind" placeholder="🔍 tìm…" oninput="glRender()" style="width:200px">
+        <div style="flex:1"></div><span id="glState" class="muted" style="font-size:12px"></span>
+        <button class="btn" onclick="glScan()">Đọc log ngay</button>
+      </div>
+      <div id="glSum" style="display:flex;gap:28px;flex-wrap:wrap;margin-top:12px"></div>
+    </div>
+    <div class="row" style="align-items:flex-start">
+      <div class="card" style="flex:1;min-width:560px"><table id="glTable"></table></div>
+      <div class="card" id="glSide" style="flex:0 0 420px"></div>
+    </div>
+  </section>
+
+  <section id="patch">
+    <div class="card">
+      <b style="font-size:16px">Patch file game PoE2 (port từ PoeRedux, MIT)</b>
+      <p class="muted" style="margin:6px 0 0">Sửa file game là vi phạm ToS của GGG, có rủi ro bị ban. <b>Tắt game trước khi bấm.</b>
+        Sau mỗi lần game update phải bấm Áp dụng lại. Mỗi lần áp dụng luôn bắt đầu từ file gốc (đã backup), nên tắt một patch rồi Áp dụng là file đó về bản gốc.</p>
+      <div id="ptWarn" class="err" style="margin-top:8px"></div>
+      <label>File game: <code>Content.ggpk</code> (bản standalone, vd <code>/mnt/games/Path of Exile 2/Content.ggpk</code>) hoặc <code>Bundles2/_.index.bin</code> (Steam/Epic)</label>
+      <input id="ptPath" style="width:100%" placeholder="/mnt/games/Path of Exile 2/Content.ggpk" onchange="savePatch()">
+      <label style="display:flex;gap:8px;align-items:center;color:var(--text);margin-top:12px"><input type="checkbox" id="ptMinimap" onchange="savePatch()"> <b>Minimap</b> – hiện toàn bộ minimap ngay từ đầu
+        <span class="muted" style="margin-left:12px">độ hiện vùng chưa đi <input id="ptReveal" type="number" min="0" max="1" step="0.02" style="width:70px" onchange="savePatch()"> (0–1, mặc định 0.18)</span></label>
+      <label style="display:flex;gap:8px;align-items:center;color:var(--text)"><input type="checkbox" id="ptColor" onchange="savePatch()"> <b>Color Mods</b> – tô màu dòng mod waystone theo nhóm</label>
+      <label style="display:flex;gap:8px;align-items:center;color:var(--text)"><input type="checkbox" id="ptFog" onchange="savePatch()"> <b>Atlas Fog</b> – bỏ sương mù che Atlas</label>
+      <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn" onclick="runPatch('dry')">Kiểm tra (không ghi)</button>
+        <button class="btn gold" onclick="runPatch('apply')">Áp dụng</button>
+        <button class="btn" onclick="if(confirm('Khôi phục toàn bộ file gốc?')) runPatch('restore')">Khôi phục bản gốc</button>
+        <span id="ptState" class="muted" style="align-self:center"></span>
+      </div>
+      <pre id="ptLog" style="background:#111217;border:1px solid var(--line);border-radius:6px;padding:10px;max-height:260px;overflow:auto;font-size:12px;white-space:pre-wrap;margin-top:12px;display:none"></pre>
+    </div>
+    <div class="card">
+      <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap"><b>Màu nhóm</b><span id="ptColors" style="display:flex;gap:14px;flex-wrap:wrap"></span>
+        <button class="btn" onclick="resetPatchColors()">Mặc định</button>
+        <input id="ptFind" placeholder="🔍 lọc dòng mod…" oninput="renderPatchLines()" style="width:220px"></div>
+      <table id="ptLines" style="margin-top:10px"></table>
+      <p class="muted" style="font-size:12px">Danh sách dòng mod waystone lấy từ PoeRedux (sinh từ file game PoE2 ngày 18/11/2026). Đổi màu/nhóm xong phải bấm <b>Áp dụng</b> lại (game đang tắt).</p>
+    </div>
+  </section>
+
+  <section id="settings">
+    <div class="card" style="max-width:900px">
+      <label>League (poe.ninja)</label><div style="display:flex;gap:6px"><input id="cLeague" style="flex:1"><button class="btn" onclick="loadLeagues()">Lấy list</button></div>
+      <div id="leagueList" style="margin-top:6px"></div>
+      <label>File log của game (Client.txt) – để trống = tự tìm (vd /mnt/games/Path of Exile 2/logs/Client.txt)</label><input id="cLog" style="width:100%" placeholder="tự tìm">
+      <label>Thư mục "My Games/Path of Exile 2" (tuổi loot filter) – để trống = tự tìm trong Proton</label><input id="cDocs" style="width:100%" placeholder="tự tìm">
+      <label>Báo filter cũ sau (ngày)</label><input id="cFltDays" type="number" min="0" step="0.5">
+      <div style="margin-top:14px"><button class="btn gold" onclick="saveCfg()">Lưu</button> <span id="cfgMsg" class="muted"></span></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let CFG = {}, PR = null, PT = null, P_UNIT = "auto";
+async function api(path, opts = {}) {
+  const r = await fetch(path, { ...opts, headers: { "Content-Type": "application/json", "x-local-app": "1", ...(opts.headers||{}) } });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.detail || r.statusText);
+  return j;
+}
+const post = (p, body) => api(p, { method: "POST", body: JSON.stringify(body || {}) });
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c]));
+const img = u => u ? `<img src="${esc(u)}" loading="lazy">` : "";
+const when = ts => new Date(ts * 1000).toLocaleString("vi-VN");
+// divine amount -> "1.25 div" or "35 ex" (exalted per divine from poe.ninja)
+function fmtD(d, unit = "auto") {
+  if (d == null || isNaN(d)) return "–";
+  const ex = PR?.rates?.exalted, ch = PR?.rates?.chaos;
+  if (unit === "ex" && ex) return (d * ex >= 10 ? Math.round(d * ex) : +(d * ex).toFixed(2)) + " ex";
+  if (unit === "c" && ch) return +(d * ch).toFixed(d * ch >= 10 ? 0 : 2) + " c";
+  if (unit === "div" || !ex || Math.abs(d) >= 0.1) return (Math.abs(d) >= 10 ? d.toFixed(1) : +d.toFixed(3)) + " div";
+  return (Math.abs(d * ex) >= 10 ? Math.round(d * ex) : +(d * ex).toFixed(2)) + " ex";
+}
+
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("nav button, section").forEach(x => x.classList.remove("on"));
+  b.classList.add("on"); $(b.dataset.s).classList.add("on");
+  if (b.dataset.s === "prices") pLoad();
+  if (b.dataset.s === "flip") flLoad();
+  if (b.dataset.s === "farm") loadSessions();
+  if (b.dataset.s === "glog") glLoad();
+  if (b.dataset.s === "patch") loadPatch();
+});
+
+// ---------- prices ----------
+let P_SORT = { col: "div", dir: -1 };
+document.querySelectorAll("#pUnit button").forEach(b => b.onclick = () => {
+  P_UNIT = b.dataset.u; document.querySelectorAll("#pUnit button").forEach(x => x.classList.toggle("on", x === b)); pRender(); });
+async function pLoad(force) {
+  if (!CFG.league) { $("pState").innerHTML = `<span class="err">Chưa chọn league – vào Cài đặt</span>`; return; }
+  if (PR && !force) return pRender();
+  $("pState").textContent = "Đang tải…";
+  try { PR = await api("/api/prices" + (force ? "?force=1" : "")); } catch (e) { $("pState").innerHTML = `<span class="err">${esc(e.message)}</span>`; return; }
+  const types = [...new Set(PR.items.map(i => i.type))];
+  const cur = $("pType").value;
+  $("pType").innerHTML = `<option value="">Mọi loại</option>` + types.map(t => `<option ${t === cur ? "selected" : ""}>${t}</option>`).join("");
+  $("pState").innerHTML = `${PR.items.length} món · cập nhật ${Math.round(PR.age / 60)} phút trước` + (PR.errors.length ? ` · <span class="err">${esc(PR.errors[0])}</span>` : "");
+  header(); pRender();
+}
+function header() {
+  $("hLeague").textContent = CFG.league || "chưa chọn";
+  if (PR?.rates) $("hRate").textContent = `${Math.round(PR.rates.exalted || 0)} ex · ${(+(PR.rates.chaos || 0)).toFixed(1)} c`;
+}
+function pSort(c) { P_SORT = { col: c, dir: P_SORT.col === c ? -P_SORT.dir : -1 }; pRender(); }
+function pRender() {
+  if (!PR) return;
+  const t = $("pType").value, f = $("pFind").value.trim().toLowerCase(), v = +$("pVol").value || 0;
+  const list = PR.items.filter(i => (!t || i.type === t) && (!f || i.name.toLowerCase().includes(f)) && i.volume >= v);
+  const { col, dir } = P_SORT;
+  list.sort((a, b) => (col === "name" ? a.name.localeCompare(b.name) : (a[col] ?? -1e9) - (b[col] ?? -1e9)) * dir);
+  const th = (c, txt, cls = "") => `<th class="sort ${cls}" onclick="pSort('${c}')">${txt}${P_SORT.col === c ? (P_SORT.dir > 0 ? " ▲" : " ▼") : ""}</th>`;
+  const spark = d => { if (!d?.length) return ""; const mx = Math.max(...d.map(Math.abs), 1);
+    return `<span class="spark">${d.map(x => `<span style="height:${3 + Math.abs(x) / mx * 15}px;background:${x >= 0 ? "#6fbf73" : "#d9645b"}"></span>`).join("")}</span>`; };
+  $("pTable").innerHTML = `<tr><th></th>${th("name", "Tên")}<th>Loại</th>${th("div", "Giá", "num")}${th("change", "7 ngày", "num")}<th></th>${th("volume", "KL/ngày", "num")}</tr>` +
+    list.slice(0, 1500).map(i => `<tr><td>${img(i.icon)}</td><td>${esc(i.name)}</td><td class="muted">${i.type}</td>
+      <td class="num"><b>${fmtD(i.div, P_UNIT)}</b></td>
+      <td class="num ${i.change > 0 ? "pos" : i.change < 0 ? "neg" : ""}">${i.change != null ? (i.change > 0 ? "+" : "") + i.change.toFixed(1) + "%" : ""}</td>
+      <td>${spark(i.spark)}</td><td class="num muted">${i.volume.toFixed(1)} div</td></tr>`).join("");
+}
+
+// ---------- currency exchange flip (beta) ----------
+let FL = null, flOpen = null, flTimer = null;
+async function flLoad() {
+  FL = await api("/api/flip");
+  $("flCap").value = CFG.flip_capital_div; $("flSpread").value = CFG.flip_min_spread;
+  $("flVol").value = CFG.flip_min_volume; $("flMax").value = CFG.flip_max_items;
+  const sel = new Set(CFG.flip_types || []);
+  $("flTypes").innerHTML = FL.types.map(t => `<label style="margin:0;display:flex;gap:4px;align-items:center;color:var(--text);background:#16171c;padding:3px 8px;border-radius:5px">
+    <input type="checkbox" value="${t}" ${sel.has(t) ? "checked" : ""} onchange="flSave()">${t}</label>`).join("");
+  flStatus(); flRender();
+}
+function flStatus() {
+  const st = FL.state, d = FL.data;
+  $("flBtn").disabled = st.running;
+  if (st.running) $("flState").textContent = st.message;
+  else if (st.error) $("flState").innerHTML = `<span class="err">${esc(st.error)}</span>`;
+  else $("flState").textContent = d.scanned_at ? `Quét lúc ${when(d.scanned_at)} · 1 div = ${Math.round(d.div_chaos)}c` +
+    (FL.wait > 0 ? ` · quét lại được sau ${Math.ceil(FL.wait / 60)} phút` : "") : "Chưa quét";
+  if (st.running && !flTimer) flTimer = setInterval(async () => {
+    FL = await api("/api/flip"); flStatus();
+    if (!FL.state.running) { clearInterval(flTimer); flTimer = null; flRender(); }
+  }, 1500);
+}
+async function flSave() {
+  const types = [...document.querySelectorAll("#flTypes input:checked")].map(i => i.value);
+  const body = { flip_capital_div: +$("flCap").value || 0, flip_min_spread: +$("flSpread").value || 0,
+    flip_min_volume: +$("flVol").value || 0, flip_max_items: +$("flMax").value || 150, flip_types: types };
+  Object.assign(CFG, body); await post("/api/config", body); flRender();
+}
+async function flScan() {
+  try { await post("/api/flip/scan"); } catch (e) { alert(e.message); return; }
+  FL = await api("/api/flip"); flStatus();
+}
+const flC = c => { const d = FL.data.div_chaos; return d && Math.abs(c) >= d ? (c / d).toFixed(2) + "d" : (Math.abs(c) >= 10 ? Math.round(c) : +c.toFixed(2)) + "c"; };
+function flOrderText(o, name) {
+  const side = x => x.have ? `${x.have_n} ${x.have}` : `${x.have_n} ${name}`;
+  const want = x => x.want ? `${x.want_n} ${x.want}` : `${x.want_n} ${name}`;
+  return `<div>1) <b>Mua</b>: I Have <code>${esc(side(o.buy))}</code> → I Want <code>${esc(want(o.buy))}</code> <span class="muted">(${flC(o.eff_buy)}/món)</span></div>
+    <div>2) <b>Bán</b>: I Have <code>${esc(side(o.sell))}</code> → I Want <code>${esc(want(o.sell))}</code> <span class="muted">(${flC(o.eff_sell)}/món)</span></div>
+    <div class="muted">Sau làm tròn: lời ${o.eff_pct.toFixed(1)}%/vòng</div>`;
+}
+function flRender() {
+  if (!FL) return;
+  const d = FL.data, minS = CFG.flip_min_spread || 0, capC = (CFG.flip_capital_div || 0) * (d.div_chaos || 0);
+  // both pairs must trade enough, otherwise one leg of the flip never fills
+  let list = (d.items || []).filter(x => Math.abs(x.spread) >= minS && (CFG.flip_types || []).includes(x.type)
+    && x.liquidity >= (CFG.flip_min_volume || 0));
+  if ($("flStable").checked) list = list.filter(x => x.stable_days >= 4);
+  // score: spread x liquidity (log) – big spread on an item nobody trades is worthless
+  list.forEach(x => x.score = Math.abs(x.orders.eff_pct) * Math.log10(1 + x.liquidity));
+  list.sort((a, b) => b.score - a.score);
+  if (!list.length) { $("flTable").innerHTML = `<tr><td class="muted">${d.scanned_at ? "Không có món nào lệch đủ ngưỡng." : "Bấm Quét để bắt đầu (~1–2 phút)."}</td></tr>`; return; }
+  $("flTable").innerHTML = `<tr><th></th><th>Món</th><th>Loại</th><th class="num">Qua chaos</th><th class="num">Qua divine</th><th class="num">Lệch</th><th>Hướng</th>
+      <th class="num">KL/ngày (min 2 cặp)</th><th>7 ngày</th><th class="num">Lời ước tính / vòng</th></tr>` +
+    list.slice(0, 150).map(x => {
+      const dir = x.direction === "chaos>div" ? "mua bằng chaos → bán lấy div" : "mua bằng div → bán lấy chaos";
+      const profit = Math.min(capC, x.liquidity * (FL.data.div_chaos || 0) * 0.1) * x.orders.eff_pct / 100;  // ≤10% of daily volume (volume is in divine)
+      const bars = x.days.map(dd => `<span title="${dd.day}: ${dd.spread.toFixed(1)}%" style="display:inline-block;width:6px;margin-right:1px;vertical-align:bottom;height:${Math.min(22, 3 + Math.abs(dd.spread))}px;background:${(dd.spread > 0) === (x.spread > 0) && Math.abs(dd.spread) >= 3 ? "#6fbf73" : "#555"}"></span>`).join("");
+      const open = flOpen === x.id;
+      return `<tr class="click ${open ? "sel" : ""}" onclick="flOpen = flOpen === '${esc(x.id)}' ? null : '${esc(x.id)}'; flRender()">
+        <td>${img(x.icon)}</td><td>${esc(x.name)}</td><td class="muted">${x.type}</td>
+        <td class="num">${flC(x.chaos_price)}</td><td class="num">${flC(x.via_div)}</td>
+        <td class="num ${x.spread > 0 ? "pos" : "neg"}">${x.spread > 0 ? "+" : ""}${x.spread.toFixed(1)}%</td>
+        <td class="muted" style="font-size:12px">${dir}</td><td class="num">${x.liquidity.toFixed(1)} div</td>
+        <td title="${x.stable_days}/${x.n_days} ngày lệch cùng chiều ≥3%">${bars} <span class="muted" style="font-size:11px">${x.stable_days}/${x.n_days}</span></td>
+        <td class="num pos">${profit > 0 ? "+" + flC(profit) : "–"}</td></tr>` +
+        (open ? `<tr><td></td><td colspan="9" style="background:#16171c">${flOrderText(x.orders, x.name)}
+          <div class="muted" style="margin-top:4px">1 div ≈ ${x.items_per_div.toFixed(2)} ${esc(x.name)} · KL cặp chaos ${x.vol_chaos.toFixed(1)} div · cặp divine ${x.vol_div.toFixed(1)} div/ngày</div></td></tr>` : "");
+    }).join("");
+}
+
+
+// ---------- farm sessions ----------
+let SESS = [];
+async function loadSessions() {
+  SESS = await api("/api/sessions");
+  const open = SESS.find(r => !r.ended);
+  $("startBtn").disabled = !!open; $("stopBtn").disabled = !open;
+  const tags = [...new Set(SESS.map(r => r.tag).filter(Boolean))].sort();
+  $("sessTags").innerHTML = tags.map(t => `<option value="${esc(t)}">`).join("");
+  $("sessTable").innerHTML = SESS.length ? `<tr><th>Phiên</th><th class="num">Thời gian</th><th class="num">Map</th><th class="num">Map/giờ</th><th class="num">Thu (div)</th><th class="num">Chi (div)</th><th class="num">Lời/giờ</th><th class="num">Lời/map</th><th></th></tr>` +
+    SESS.map(r => `<tr><td>${esc(r.name)} ${r.ended ? "" : '<span class="pill">đang chạy</span>'}
+        <a href="#" onclick="sessEdit(${r.id}, 'tag', '${esc(r.tag || "")}');return false" class="pill" style="text-decoration:none;${r.tag ? "background:#3a3520;color:#e8d48a" : ""}">${r.tag ? esc(r.tag) : "+ nhãn"}</a>
+        <div class="muted" style="font-size:11px">${when(r.started)}</div></td>
+      <td class="num">${Math.floor(r.hours)}h${String(Math.round(r.hours % 1 * 60)).padStart(2, "0")}</td>
+      <td class="num">${r.maps || ""}</td><td class="num muted">${r.maps_per_hour ? r.maps_per_hour.toFixed(1) : ""}</td>
+      <td class="num"><input type="number" step="0.1" min="0" value="${r.income || ""}" style="width:80px" onchange="sessSet(${r.id}, {income: +this.value || 0})"></td>
+      <td class="num"><input type="number" step="0.1" min="0" value="${r.cost || ""}" style="width:80px" onchange="sessSet(${r.id}, {cost: +this.value || 0})"></td>
+      <td class="num ${r.profit >= 0 ? "pos" : "neg"}">${r.per_hour != null ? fmtD(r.per_hour) : "–"}</td>
+      <td class="num">${r.per_map != null ? fmtD(r.per_map) : "–"}</td>
+      <td><button class="btn sm" onclick="sessDel(${r.id})">✕</button></td></tr>`).join("") : `<tr><td class="muted">Chưa có phiên nào.</td></tr>`;
+  const g = {};
+  SESS.filter(r => r.ended && r.income).forEach(r => { const k = r.tag || "(chưa gắn nhãn)", x = g[k] || (g[k] = { tag: k, n: 0, h: 0, p: 0, maps: 0 });
+    x.n++; x.h += r.hours; x.p += r.profit; x.maps += r.maps; });
+  const list = Object.values(g).sort((a, b) => b.p / b.h - a.p / a.h);
+  $("tagTable").innerHTML = list.length ? `<tr><th>Nhãn</th><th class="num">Phiên</th><th class="num">Giờ</th><th class="num">Map</th><th class="num">Lời/giờ</th><th class="num">Lời/map</th></tr>` +
+    list.map(x => `<tr><td><span class="pill">${esc(x.tag)}</span></td><td class="num">${x.n}</td><td class="num">${x.h.toFixed(1)}</td><td class="num">${x.maps || ""}</td>
+      <td class="num pos"><b>${fmtD(x.p / x.h)}</b></td><td class="num">${x.maps ? fmtD(x.p / x.maps) : "–"}</td></tr>`).join("") : `<tr><td class="muted">Dừng phiên và nhập "Thu" để so sánh.</td></tr>`;
+}
+async function sessStart() { try { await post("/api/session/start", { name: $("sessName").value, tag: $("sessTag").value }); loadSessions(); } catch (e) { alert(e.message); } }
+async function sessStop() { try { await post("/api/session/stop"); loadSessions(); } catch (e) { alert(e.message); } }
+async function sessSet(id, body) { await post(`/api/session/${id}`, body); loadSessions(); }
+async function sessEdit(id, k, cur) { const v = prompt("Nhãn chiến thuật (để trống = bỏ):", cur); if (v !== null) sessSet(id, { [k]: v }); }
+async function sessDel(id) { if (confirm("Xoá phiên này?")) { await api(`/api/session/${id}`, { method: "DELETE" }); loadSessions(); } }
+
+// ---------- map & trade (Client.txt) ----------
+let GL = { tab: "map", maps: null, trades: null };
+document.querySelectorAll("#glSeg button").forEach(b => b.onclick = () => {
+  GL.tab = b.dataset.g; document.querySelectorAll("#glSeg button").forEach(x => x.classList.toggle("on", x === b)); glLoad(); });
+const dur = s => { s = Math.round(s || 0); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return h ? `${h}h${String(m).padStart(2, "0")}` : `${m}:${String(x).padStart(2, "0")}`; };
+async function glLoad() {
+  const d = $("glDays").value;
+  try {
+    if (GL.tab === "map") GL.maps = await api(`/api/maps?days=${d}`); else GL.trades = await api(`/api/trades?days=${d}`);
+  } catch (e) { $("glState").innerHTML = `<span class="err">${esc(e.message)}</span>`; return; }
+  const st = await api("/api/log/status").catch(() => ({}));
+  $("glState").innerHTML = st.path ? `Log: ${esc(st.path)}${st.last_scan ? " · đọc lúc " + when(st.last_scan) : ""}` : `<span class="err">${esc(st.status || "Không tìm thấy Client.txt")}</span>`;
+  glRender();
+}
+async function glScan() { await post("/api/log/scan").catch(e => alert(e.message)); glLoad(); }
+const stat = (label, v) => `<div><div class="muted">${label}</div><div class="big">${v}</div></div>`;
+function glRender() {
+  const f = $("glFind").value.trim().toLowerCase();
+  if (GL.tab === "map") {
+    const m = GL.maps; if (!m) return;
+    $("glSum").innerHTML = stat("Map", m.count) + stat("TB / map", dur(m.avg)) + stat("Map / giờ", m.per_hour ? m.per_hour.toFixed(1) : "–") + stat("Chết", m.deaths) + stat("Thời gian trong map", dur(m.active));
+    const runs = m.runs.filter(r => !f || (r.name + " " + r.session).toLowerCase().includes(f));
+    $("glTable").innerHTML = `<tr><th>Bắt đầu</th><th>Map</th><th class="num">Lv</th><th class="num">Trong map</th><th class="num">Tổng</th><th class="num">Vào lại</th><th class="num">Chết</th><th>Phiên farm</th></tr>` +
+      runs.slice(0, 800).map(r => `<tr><td class="muted" style="font-size:12px">${when(r.started)}</td><td>${esc(r.name)}</td><td class="num">${r.level}</td>
+        <td class="num"><b>${dur(r.active)}</b></td><td class="num muted">${dur(r.ended - r.started)}</td><td class="num muted">${r.entries > 1 ? r.entries - 1 : ""}</td>
+        <td class="num ${r.deaths ? "neg" : ""}">${r.deaths || ""}</td><td class="muted" style="font-size:12px">${esc(r.session)}</td></tr>`).join("") ||
+      `<tr><td class="muted">Chưa có map nào trong khoảng này.</td></tr>`;
+    $("glSide").innerHTML = `<b>Theo map</b><table style="margin-top:6px"><tr><th>Map</th><th class="num">Lần</th><th class="num">TB</th><th class="num">Chết</th></tr>` +
+      m.by_name.map(b => `<tr><td>${esc(b.name)}</td><td class="num">${b.n}</td><td class="num">${dur(b.active / b.n)}</td><td class="num">${b.deaths || ""}</td></tr>`).join("") + `</table>
+      <p class="muted" style="font-size:12px">"Trong map" chỉ tính lúc ở trong map (gồm khu phụ mở từ map), không tính lúc về hideout. Đọc từ Client.txt của game mỗi 20 giây.</p>`;
+  } else {
+    const t = GL.trades; if (!t) return;
+    $("glSum").innerHTML = stat("Lượt hỏi mua", t.asked) + stat("Đã bán", t.sold) + stat("Thu (ước tính)", fmtD(t.income)) + stat("Đã mua", t.bought) + stat("Chi", fmtD(t.spent));
+    const rows = t.rows.filter(r => !f || (r.name + " " + r.item).toLowerCase().includes(f));
+    $("glTable").innerHTML = `<tr><th>Lúc</th><th></th><th>Người</th><th>Item</th><th class="num">Giá</th><th class="num">≈ giá trị</th><th>Tab · ô</th><th>Trạng thái</th></tr>` +
+      rows.slice(0, 800).map(r => `<tr style="${r.status === "đã giao dịch" ? "background:#1f2418" : ""}"><td class="muted" style="font-size:12px">${when(r.ts)}</td>
+        <td><span class="pill" style="${r.dir === "in" ? "background:#24361f;color:#b8e0a8" : "background:#3a2a1e;color:#f0b88a"}">${r.dir === "in" ? "bán" : "mua"}</span></td>
+        <td>${esc(r.name)}</td><td>${r.qty > 1 ? +r.qty + "× " : ""}${esc(r.item)}</td>
+        <td class="num">${r.price != null ? `${+r.price} ${esc(r.currency || "")}` : "–"}</td><td class="num">${r.div != null ? fmtD(r.div) : ""}</td>
+        <td class="muted" style="font-size:12px">${esc(r.tab || "")}${r.x != null ? ` · ${r.x}, ${r.y}` : ""}</td>
+        <td>${r.status === "đã giao dịch" ? '<span class="pos">✔ đã giao dịch</span>' : '<span class="muted">chỉ hỏi</span>'}</td></tr>`).join("") ||
+      `<tr><td class="muted">Chưa có whisper mua bán nào trong khoảng này.</td></tr>`;
+    const by = {}; t.rows.filter(r => r.dir === "in").forEach(r => { const x = by[r.item] || (by[r.item] = { item: r.item, n: 0, sold: 0 }); x.n++; if (r.status === "đã giao dịch") x.sold++; });
+    $("glSide").innerHTML = `<b>Món được hỏi nhiều</b><table style="margin-top:6px"><tr><th>Item</th><th class="num">Hỏi</th><th class="num">Bán</th></tr>` +
+      Object.values(by).sort((a, b) => b.n - a.n).slice(0, 25).map(x => `<tr><td>${esc(x.item)}</td><td class="num">${x.n}</td><td class="num">${x.sold || ""}</td></tr>`).join("") + `</table>
+      <p class="muted" style="font-size:12px">"Đã giao dịch" đoán theo log: người whisper vào khu của bạn rồi có dòng "Trade accepted" (log không ghi tên trong dòng đó). Món hỏi nhiều mà ít bán → có thể đặt giá cao.</p>`;
+  }
+}
+
+
+// ---------- game patch ----------
+async function loadPatch() {
+  PT = await api("/api/patch");
+  if (document.activeElement !== $("ptPath")) $("ptPath").value = PT.path || "";
+  $("ptMinimap").checked = PT.minimap; $("ptColor").checked = PT.colormods; $("ptFog").checked = PT.atlasfog; $("ptReveal").value = PT.reveal;
+  const warn = [];
+  if (!PT.ooz) warn.push("Thiếu thư viện pyooz – chạy: pipx install -e --force ~/Downloads/poe2-tools rồi bật lại app.");
+  if (PT.game_running) warn.push("Game đang chạy – tắt game trước khi Áp dụng.");
+  $("ptWarn").textContent = warn.join(" ");
+  $("ptColors").innerHTML = PT.groups.map(g => `<label style="display:flex;gap:6px;align-items:center;margin:0;color:var(--text)">
+      <input type="color" value="${PT.colors[g]}" onchange="setGroupColor('${g}', this.value)" style="width:34px;height:24px;padding:0;border:none;background:none">${g}</label>`).join("");
+  renderPatchLines(); renderPatchJob(PT.job);
+  const n = PT.status.patched.length;
+  if (!PT.job.running) $("ptState").textContent = n ? `Đang patch ${n} file (backup: ${PT.status.backup_dir})` : "Chưa patch file nào";
+}
+function renderPatchLines() {
+  if (!PT) return;
+  const f = $("ptFind").value.trim().toLowerCase();
+  let cat = "";
+  $("ptLines").innerHTML = `<tr><th>Dòng mod</th><th>Nhóm</th><th>Xem trước</th></tr>` + PT.lines.filter(l => !f || l.text.toLowerCase().includes(f)).map(l => {
+    const g = PT.choices[l.key];
+    const head = l.cat !== cat ? (cat = l.cat, `<tr><td colspan="3" class="muted" style="font-size:12px;text-transform:uppercase;padding-top:12px">${esc(l.cat)}</td></tr>`) : "";
+    return head + `<tr><td>${esc(l.text)}<div class="muted" style="font-size:11px">${esc(l.key)}</div></td>
+      <td><select onchange="setModChoice('${esc(l.key)}', this.value)">${["", ...PT.groups].map(o => `<option value="${o}" ${o === (g || "") ? "selected" : ""}>${o || "— không tô —"}</option>`).join("")}</select></td>
+      <td style="color:${g ? PT.colors[g] : "var(--muted)"}">${esc(l.text)}</td></tr>`;
+  }).join("");
+}
+function renderPatchJob(j) {
+  if (!j || (!j.log.length && !j.error && !j.running)) return;
+  $("ptLog").style.display = "block";
+  $("ptLog").textContent = j.log.join("\n") + (j.error ? `\nLỖI: ${j.error}` : "");
+  $("ptLog").scrollTop = $("ptLog").scrollHeight;
+  $("ptState").textContent = j.running ? "Đang chạy…" : j.error ? "Lỗi" : "Xong";
+}
+async function savePatch(extra = {}) {
+  await post("/api/patch/settings", { patch_game_path: $("ptPath").value.trim(), patch_minimap: $("ptMinimap").checked,
+    patch_colormods: $("ptColor").checked, patch_atlasfog: $("ptFog").checked, minimap_reveal: Math.min(1, Math.max(0, +$("ptReveal").value || 0)), ...extra });
+  await loadPatch();
+}
+function setModChoice(key, g) { savePatch({ mod_choices: { ...Object.fromEntries(PT.lines.map(l => [l.key, PT.choices[l.key] || ""])), [key]: g } }); }
+function setGroupColor(g, hex) { savePatch({ group_colors: { ...PT.colors, [g]: hex } }); }
+function resetPatchColors() { savePatch({ group_colors: {}, mod_choices: {} }); }
+async function runPatch(mode) {
+  try { await savePatch(); await post("/api/patch/run", { mode }); } catch (e) { alert(e.message); return; }
+  const t = setInterval(async () => {
+    const p = await api("/api/patch"); renderPatchJob(p.job);
+    if (!p.job.running) { clearInterval(t); loadPatch(); }
+  }, 1000);
+}
+
+// ---------- settings / top bar ----------
+async function loadCfg() {
+  CFG = await api("/api/config");
+  $("cLeague").value = CFG.league || ""; $("cLog").value = CFG.client_log_path || ""; $("cDocs").value = CFG.poe_docs_path || "";
+  $("cFltDays").value = CFG.filter_warn_days ?? 3; header();
+}
+async function saveCfg() {
+  const body = { league: $("cLeague").value.trim(), client_log_path: $("cLog").value.trim(), poe_docs_path: $("cDocs").value.trim(),
+    filter_warn_days: +$("cFltDays").value || 3 };
+  try { await post("/api/config", body); $("cfgMsg").textContent = "Đã lưu."; PR = null; await loadCfg(); topbarLoad(); pLoad(); } catch (e) { $("cfgMsg").textContent = e.message; }
+}
+async function loadLeagues() {
+  try { const l = await api("/api/leagues");
+    $("leagueList").innerHTML = l.map(x => `<button class="btn sm" style="margin:2px" onclick="$('cLeague').value='${esc(x.name)}'">${esc(x.name)}${x.indexed ? "" : " (chưa có giá)"}</button>`).join(""); }
+  catch (e) { $("leagueList").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+async function topbarLoad() {
+  let t; try { t = await api("/api/topbar"); } catch { return; }
+  const f = t.filter || {};
+  if (!f.mtime) { $("fltState").innerHTML = `<span class="muted">không thấy</span>`; $("fltBox").title = f.dir ? `Không có filter trong ${f.dir}` : "Không tìm thấy thư mục My Games/Path of Exile 2 – nhập trong Cài đặt"; return; }
+  const days = (Date.now() / 1000 - f.mtime) / 86400, old = days >= (t.warn_days || 3);
+  $("fltState").innerHTML = `<span class="${old ? "err" : "pos"}">${days < 1 ? Math.round(days * 24) + " giờ" : days.toFixed(1) + " ngày"} trước</span>`;
+  $("fltBox").title = `${f.online ? "Online filter" : "Filter"}: ${f.file || ""}\nCập nhật: ${when(f.mtime)}\nThư mục: ${f.dir}`;
+}
+(async () => { await loadCfg(); pLoad(); topbarLoad(); setInterval(topbarLoad, 600000); })();
+</script>
+</body>
+</html>
