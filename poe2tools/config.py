@@ -26,6 +26,8 @@ class Config:
     flip_min_volume: float = 5.0      # divine traded per day (poe.ninja volume)
     flip_min_spread: float = 5.0      # %
     flip_capital_div: float = 10.0
+    flip_auto_minutes: int = 30       # tự quét khi dữ liệu cũ hơn N phút (0 = tắt); poe.ninja cache 30 phút
+    flip_auto_max_minutes: int = 60   # ETag không đổi vẫn quét khi dữ liệu cũ hơn N phút
     # game file patch (PoeRedux port)
     patch_game_path: str = ""       # Content.ggpk or Bundles2/_.index.bin
     patch_minimap: bool = True

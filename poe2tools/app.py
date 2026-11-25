@@ -67,6 +67,18 @@ def setup_logging() -> Path:
     return path
 
 
+async def flip_auto_loop():
+    """Tự quét tab Flip theo cfg.flip_auto_minutes (xem flip.auto_step)."""
+    await asyncio.sleep(20)
+    while True:
+        try:
+            delay = await flip.auto_step(state["flip"], cfg())
+        except Exception:  # noqa: BLE001
+            logging.getLogger("poe2tools").exception("flip auto lỗi")
+            delay = 600
+        await asyncio.sleep(max(10.0, delay))
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     state["cfg"] = cfgmod.load()
@@ -75,8 +87,10 @@ async def lifespan(app: FastAPI):
     state["prices"] = Prices()
     state["flip"] = flip.FlipScanner()
     task = asyncio.create_task(log_loop())
+    flip_task = asyncio.create_task(flip_auto_loop())
     yield
     task.cancel()
+    flip_task.cancel()
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None)
@@ -155,7 +169,8 @@ def to_div(amount: float | None, currency: str | None) -> float | None:
 @app.get("/api/flip")
 async def flip_get():
     f = state["flip"]
-    return {"state": f.state, "data": f.data, "wait": f.can_scan(cfg().league), "types": flip.FLIP_TYPES}
+    return {"state": f.state, "data": f.data, "wait": f.can_scan(cfg().league), "types": flip.FLIP_TYPES,
+            "auto": f.auto}
 
 
 @app.post("/api/flip/scan")
