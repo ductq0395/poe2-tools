@@ -18,6 +18,42 @@ poe2-tools
 - Đổi dependency: `pipx install -e --force ~/Downloads/poe2-tools`.
 - Đổi port: `env POE2_TOOLS_PORT=8790 poe2-tools`. Log chi tiết: `env POE2_TOOLS_DEBUG=1 poe2-tools`.
 
+## Cài và chạy (Windows 10/11)
+
+Mở **PowerShell** (không cần quyền Admin) và chạy từng khối:
+
+```powershell
+# 1. Python + Git (bỏ qua nếu đã có; Python cần >= 3.11)
+winget install -e --id Python.Python.3.13
+winget install -e --id Git.Git
+# → đóng PowerShell, mở lại
+
+# 2. pipx
+py -m pip install --user pipx
+py -m pipx ensurepath
+# → đóng PowerShell, mở lại
+
+# 3. Tải và cài poe2-tools
+cd $HOME
+git clone https://github.com/ductq0395/poe2-tools.git
+pipx install -e .\poe2-tools
+
+# 4. Chạy
+poe2-tools
+# mở http://127.0.0.1:8788
+```
+
+- Để cửa sổ PowerShell mở trong lúc dùng; tắt app bằng **Ctrl+C** hoặc đóng cửa sổ.
+- **Cập nhật**: `cd $HOME\poe2-tools; git pull`, rồi tắt và chạy lại `poe2-tools`. Nếu `pyproject.toml` đổi dependency: `pipx install -e --force .`
+- **Gỡ**: `pipx uninstall poe2-tools` (dữ liệu trong `%USERPROFILE%\.config\poe2-tools` vẫn giữ).
+- **Đổi port**: `$env:POE2_TOOLS_PORT=8790; poe2-tools`
+- **Tự chạy khi bật máy** (tuỳ chọn): Win+R → `shell:startup` → chuột phải *New → Shortcut* → nhập `%USERPROFILE%\.local\bin\poe2-tools.exe`.
+- Dữ liệu nằm ở `%USERPROFILE%\.config\poe2-tools` (thay cho `~/.config/...` trên Linux).
+- Lỗi `'poe2-tools' is not recognized`: chưa mở lại PowerShell sau `pipx ensurepath`, hoặc chạy `py -m pipx ensurepath` lần nữa.
+- Repo đang để riêng tư: người khác cần được thêm làm collaborator (hoặc mở public) mới `git clone` được.
+- `Client.txt` và `My Games\Path of Exile 2` được tự tìm ở `C:\Program Files (x86)\Grinding Gear Games\Path of Exile 2\…`, `C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2\…` và `%USERPROFILE%\Documents\My Games\Path of Exile 2`. Cài ở chỗ khác thì nhập trong **Cài đặt**.
+- **Patch game**: đường dẫn kiểu `C:\Program Files (x86)\Grinding Gear Games\Path of Exile 2\Content.ggpk`; `pyooz` có sẵn bản cho Windows.
+
 Lần đầu: tab **Cài đặt** → "Lấy list" → chọn league (vd `Runes of Aldur`) → Lưu.
 
 ## Thanh trên cùng
@@ -35,6 +71,7 @@ Lần đầu: tab **Cài đặt** → "Lấy list" → chọn league (vd `Runes 
 
 ### Flip
 - So giá mỗi món qua cặp **chaos** và cặp **divine** trên Currency Exchange; gợi ý 2 lệnh tỉ lệ số nguyên và lời ước tính theo vốn. Khối lượng tính bằng div/ngày. Không quét lại trong 25 phút. Không tự đặt lệnh.
+- **Tự quét** (ô "Tự quét [30] phút", 0 = tắt): dữ liệu cũ hơn N phút thì hỏi poe.ninja (ETag); có dữ liệu mới thì quét, chưa có thì 5 phút sau hỏi lại, cũ quá 60 phút thì quét luôn. Các lần dữ liệu đổi ghi trong `flip_auto.json`.
 
 ### Phiên farm
 - Bắt đầu/Dừng phiên, gắn nhãn chiến thuật. Số map và map/giờ lấy từ Client.txt.
@@ -71,6 +108,7 @@ Cách dùng: tắt game → nhập `Content.ggpk` (standalone, vd `/mnt/games/Pa
 | `config.json` | Cài đặt (chmod 600) |
 | `poe2.sqlite3` | Phiên farm, map run, trade, vị trí đọc Client.txt |
 | `flip_cache.json` | Kết quả quét Flip |
+| `flip_auto.json` | ETag poe.ninja gần nhất + các lần dữ liệu đổi (tự quét Flip) |
 | `game-backup/` | Bản gốc file game trước khi patch |
 | `poe2-tools.log` | Log |
 
