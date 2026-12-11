@@ -54,7 +54,7 @@ poe2-tools
 - `Client.txt` và `My Games\Path of Exile 2` được tự tìm ở `C:\Program Files (x86)\Grinding Gear Games\Path of Exile 2\…`, `C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2\…` và `%USERPROFILE%\Documents\My Games\Path of Exile 2`. Cài ở chỗ khác thì nhập trong **Cài đặt**.
 - **Patch game**: đường dẫn kiểu `C:\Program Files (x86)\Grinding Gear Games\Path of Exile 2\Content.ggpk`; `pyooz` có sẵn bản cho Windows.
 
-Lần đầu: tab **Cài đặt** → "Lấy list" → chọn league (vd `Runes of Aldur`) → Lưu.
+Lần đầu: không cần chọn league – "Tự chuyển sang league thử thách mới nhất" bật sẵn, app hỏi poe.ninja mỗi 10–60 phút và tự đổi khi có league mới (vd `Conquerors of Wraeclast` từ 1.0). Muốn cố định league: tab **Cài đặt** → "Lấy list" → chọn league (tự tắt "Tự chuyển") → Lưu. League đã kết thúc hiện "⚠ league đã kết thúc" cạnh tên league ở thanh trên.
 
 ## Thanh trên cùng
 
@@ -87,7 +87,7 @@ App đọc `logs/Client.txt` của PoE2 mỗi 20 giây (tự tìm, vd `/mnt/game
 - **Color Mods**: tô màu dòng mod waystone theo 5 nhóm (Dangerous, Annoying, Good, Great, Neutral), đổi được nhóm từng dòng và màu từng nhóm. Danh sách 68 dòng + nhóm mặc định lấy từ PoeRedux.
 - **Atlas Fog**: bỏ sương mù che Atlas.
 
-Cách dùng: tắt game → nhập `Content.ggpk` (standalone, vd `/mnt/games/Path of Exile 2/Content.ggpk`) hoặc `Bundles2/_.index.bin` (Steam/Epic) → **Kiểm tra** → **Áp dụng**. Sau mỗi lần game update phải áp dụng lại. Bản gốc backup ở `~/.config/poe2-tools/game-backup/`, nút **Khôi phục bản gốc** trả lại tất cả. Cần `pyooz` (có sẵn trong dependency). Sửa file game vi phạm ToS của GGG, có rủi ro bị ban.
+Cách dùng: tắt game → nhập `Content.ggpk` (standalone, vd `/mnt/games/Path of Exile 2/Content.ggpk`) hoặc `Bundles2/_.index.bin` (Steam/Epic) → **Kiểm tra** → **Áp dụng**. Sau mỗi lần game update phải áp dụng lại – luôn bấm **Kiểm tra** trước: patch nào không còn khớp file game (game đổi shader/file) sẽ hiện "⚠ Không khớp…", tắt patch đó hoặc chờ PoeRedux cập nhật. Bản gốc backup ở `~/.config/poe2-tools/game-backup/`, nút **Khôi phục bản gốc** trả lại tất cả. Cần `pyooz` (có sẵn trong dependency). Sửa file game vi phạm ToS của GGG, có rủi ro bị ban.
 
 ### Cài đặt
 - League, đường dẫn Client.txt, thư mục `My Games/Path of Exile 2`, số ngày báo filter cũ.

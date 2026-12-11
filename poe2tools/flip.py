@@ -20,6 +20,7 @@ from fractions import Fraction
 import httpx
 
 from .config import CONFIG_DIR, USER_AGENT
+from .prices import primary_to_div
 
 API = "https://poe.ninja/poe2/api/economy/exchange/current"
 POECDN = "https://web.poecdn.com"
@@ -161,14 +162,24 @@ class FlipScanner:
                 etag = await self._etag(c, league)
                 self.note_etag(etag)
                 cands = []
+                # primary của poe.ninja có thể là divine hoặc chaos: đổi khối lượng ra divine/ngày
+                cur = await self._get(c, "overview", league=league, type="Currency")
+                div_in_primary = next((float(ln["primaryValue"]) for ln in cur.get("lines", [])
+                                       if ln.get("id") == "divine" and ln.get("primaryValue")), None)
+                k_cur = primary_to_div(cur, div_in_primary) or 1.0
                 for t in types:
-                    ov = await self._get(c, "overview", league=league, type=t)
+                    ov = cur if t == "Currency" else await self._get(c, "overview", league=league, type=t)
+                    k = primary_to_div(ov, div_in_primary)
+                    if not k:
+                        if ov.get("lines"):
+                            log.warning("flip: %s – không đổi được primary ra divine, bỏ qua", t)
+                        continue
                     meta = {i["id"]: i for i in ov.get("items", [])}
                     for ln in ov.get("lines", []):
                         m = meta.get(ln.get("id"))
                         if not m or ln.get("id") in ("chaos", "divine"):
                             continue
-                        vol = float(ln.get("volumePrimaryValue") or 0)   # PoE2: divine per day
+                        vol = float(ln.get("volumePrimaryValue") or 0) * k   # divine per day
                         if vol >= min_volume:
                             cands.append((vol, t, m))
                 cands.sort(key=lambda x: -x[0])
@@ -182,8 +193,12 @@ class FlipScanner:
                         div_now = float(p.get("rate") or 0)
                         div_hist = {h["timestamp"][:10]: float(h["rate"]) for h in p.get("history", []) if h.get("rate")}
                 if not div_now:
-                    # PoE2: divine is the primary currency, core.rates.chaos = chaos per divine
-                    div_now = float((dv.get("core") or {}).get("rates", {}).get("chaos") or 0)
+                    core = dv.get("core") or {}
+                    if (core.get("primary") or "divine").lower() == "divine":
+                        # primary divine: core.rates.chaos = chaos per divine
+                        div_now = float((core.get("rates") or {}).get("chaos") or 0)
+                    elif (core.get("primary") or "").lower() == "chaos" and div_in_primary:
+                        div_now = div_in_primary          # primary chaos: giá Divine Orb tính bằng chaos
                 if not div_now:
                     raise RuntimeError("Không lấy được giá Divine – sai tên league?")
 
@@ -198,7 +213,7 @@ class FlipScanner:
                             raise
                         log.warning("%s", e)
                         continue
-                    row = self._analyse(d, t, m, div_now, div_hist)
+                    row = self._analyse(d, t, m, div_now, div_hist, k_cur)
                     if row:
                         items.append(row)
             self.data = {"scanned_at": time.time(), "league": league, "div_chaos": div_now, "items": items,
@@ -213,7 +228,7 @@ class FlipScanner:
             self.state["running"] = False
 
     @staticmethod
-    def _analyse(d: dict, t: str, m: dict, div_now: float, div_hist: dict) -> dict | None:
+    def _analyse(d: dict, t: str, m: dict, div_now: float, div_hist: dict, k_vol: float = 1.0) -> dict | None:
         pairs = {p.get("id"): p for p in d.get("pairs", [])}
         pc, pd = pairs.get("chaos"), pairs.get("divine")
         if not pc or not pd or not pc.get("rate") or not pd.get("rate"):
@@ -231,7 +246,9 @@ class FlipScanner:
             v = hd[day] * div_hist[day]
             days.append({"day": day, "chaos": hc[day], "via_div": v, "spread": (v - hc[day]) / hc[day] * 100})
         same = sum(1 for x in days if (x["spread"] > 0) == (spread > 0) and abs(x["spread"]) >= 3)
-        vol_c, vol_d = float(pc.get("volumePrimaryValue") or 0), float(pd.get("volumePrimaryValue") or 0)
+        # khối lượng theo primary của poe.ninja → divine/ngày
+        vol_c = float(pc.get("volumePrimaryValue") or 0) * k_vol
+        vol_d = float(pd.get("volumePrimaryValue") or 0) * k_vol
         return {
             "id": m["detailsId"], "name": m["name"], "type": t,
             "icon": POECDN + m["image"] if m.get("image") else "",

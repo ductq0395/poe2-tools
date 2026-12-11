@@ -196,6 +196,7 @@
   <section id="settings">
     <div class="card" style="max-width:900px">
       <label>League (poe.ninja)</label><div style="display:flex;gap:6px"><input id="cLeague" style="flex:1"><button class="btn" onclick="loadLeagues()">Lấy list</button></div>
+      <label style="display:flex;gap:6px;align-items:center;color:var(--text)"><input type="checkbox" id="cLeagueAuto"> Tự chuyển sang league thử thách mới nhất (kiểm tra poe.ninja mỗi 10–60 phút)</label>
       <div id="leagueList" style="margin-top:6px"></div>
       <label>File log của game (Client.txt) – để trống = tự tìm (vd /mnt/games/Path of Exile 2/logs/Client.txt)</label><input id="cLog" style="width:100%" placeholder="tự tìm">
       <label>Thư mục "My Games/Path of Exile 2" (tuổi loot filter) – để trống = tự tìm trong Proton</label><input id="cDocs" style="width:100%" placeholder="tự tìm">
@@ -253,8 +254,17 @@ async function pLoad(force) {
   $("pState").innerHTML = `${PR.items.length} món · cập nhật ${Math.round(PR.age / 60)} phút trước` + (PR.errors.length ? ` · <span class="err">${esc(PR.errors[0])}</span>` : "");
   header(); pRender();
 }
+let LS = null;
+async function leagueStatus(refresh = false) {
+  try { LS = await api("/api/league/status" + (refresh ? "?refresh=1" : "")); } catch { return; }
+  if (LS.league !== CFG.league) { await loadCfg(); PR = null; pLoad(); return; }   // đã tự chuyển league
+  header();
+}
 function header() {
-  $("hLeague").textContent = CFG.league || "chưa chọn";
+  const warn = !LS || !CFG.league ? "" : LS.ended ? " ⚠ league đã kết thúc" : LS.unknown ? " ⚠ poe.ninja không có league này" : "";
+  $("hLeague").innerHTML = esc(CFG.league || "chưa chọn") + (warn ? `<span class="err" style="font-size:12px">${warn}</span>` : "");
+  $("hLeague").title = !LS ? "" : [LS.msg, LS.newest ? `League thử thách mới nhất: ${LS.newest}` : "poe.ninja chưa có league thử thách nào (league mới chưa mở?)",
+    `Tự chuyển: ${LS.auto ? "bật" : "tắt"}`].filter(Boolean).join("\n");
   if (PR?.rates) $("hRate").textContent = `${Math.round(PR.rates.exalted || 0)} ex · ${(+(PR.rates.chaos || 0)).toFixed(1)} c`;
 }
 function pSort(c) { P_SORT = { col: c, dir: P_SORT.col === c ? -P_SORT.dir : -1 }; pRender(); }
@@ -450,7 +460,7 @@ async function loadPatch() {
       <input type="color" value="${PT.colors[g]}" onchange="setGroupColor('${g}', this.value)" style="width:34px;height:24px;padding:0;border:none;background:none">${g}</label>`).join("");
   renderPatchLines(); renderPatchJob(PT.job);
   const n = PT.status.patched.length;
-  if (!PT.job.running) $("ptState").textContent = n ? `Đang patch ${n} file (backup: ${PT.status.backup_dir})` : "Chưa patch file nào";
+  if (!PT.job.running && !PT.job.error && !((PT.job.result || {}).missed || []).length) $("ptState").textContent = n ? `Đang patch ${n} file (backup: ${PT.status.backup_dir})` : "Chưa patch file nào";
 }
 function renderPatchLines() {
   if (!PT) return;
@@ -469,7 +479,10 @@ function renderPatchJob(j) {
   $("ptLog").style.display = "block";
   $("ptLog").textContent = j.log.join("\n") + (j.error ? `\nLỖI: ${j.error}` : "");
   $("ptLog").scrollTop = $("ptLog").scrollHeight;
-  $("ptState").textContent = j.running ? "Đang chạy…" : j.error ? "Lỗi" : "Xong";
+  const miss = (j.result && j.result.missed) || [];
+  $("ptState").innerHTML = j.running ? "Đang chạy…" : j.error ? "Lỗi"
+    : miss.length ? `<span class="err">⚠ Không khớp với file game hiện tại: ${miss.map(m => esc(m.patch)).join(", ")} – tắt các patch này hoặc chờ cập nhật (game vừa update?)</span>`
+    : (j.result && j.result.dry_run ? "Kiểm tra xong: mọi patch đang bật đều khớp" : "Xong");
 }
 async function savePatch(extra = {}) {
   await post("/api/patch/settings", { patch_game_path: $("ptPath").value.trim(), patch_minimap: $("ptMinimap").checked,
@@ -480,6 +493,9 @@ function setModChoice(key, g) { savePatch({ mod_choices: { ...Object.fromEntries
 function setGroupColor(g, hex) { savePatch({ group_colors: { ...PT.colors, [g]: hex } }); }
 function resetPatchColors() { savePatch({ group_colors: {}, mod_choices: {} }); }
 async function runPatch(mode) {
+  const last = PT && PT.job && PT.job.result;
+  if (mode === "apply" && !(last && last.dry_run && !(last.missed || []).length)
+      && !confirm("Nên bấm \"Kiểm tra (không ghi)\" trước (nhất là sau khi game update) để xem patch còn khớp file game không.\n\nVẫn áp dụng?")) return;
   try { await savePatch(); await post("/api/patch/run", { mode }); } catch (e) { alert(e.message); return; }
   const t = setInterval(async () => {
     const p = await api("/api/patch"); renderPatchJob(p.job);
@@ -490,17 +506,21 @@ async function runPatch(mode) {
 // ---------- settings / top bar ----------
 async function loadCfg() {
   CFG = await api("/api/config");
-  $("cLeague").value = CFG.league || ""; $("cLog").value = CFG.client_log_path || ""; $("cDocs").value = CFG.poe_docs_path || "";
+  $("cLeague").value = CFG.league || ""; $("cLeagueAuto").checked = CFG.league_auto !== false; $("cLog").value = CFG.client_log_path || ""; $("cDocs").value = CFG.poe_docs_path || "";
   $("cFltDays").value = CFG.filter_warn_days ?? 3; header();
 }
 async function saveCfg() {
-  const body = { league: $("cLeague").value.trim(), client_log_path: $("cLog").value.trim(), poe_docs_path: $("cDocs").value.trim(),
+  const body = { league: $("cLeague").value.trim(), league_auto: $("cLeagueAuto").checked, client_log_path: $("cLog").value.trim(), poe_docs_path: $("cDocs").value.trim(),
     filter_warn_days: +$("cFltDays").value || 3 };
-  try { await post("/api/config", body); $("cfgMsg").textContent = "Đã lưu."; PR = null; await loadCfg(); topbarLoad(); pLoad(); } catch (e) { $("cfgMsg").textContent = e.message; }
+  try { await post("/api/config", body); $("cfgMsg").textContent = "Đã lưu."; PR = null; await loadCfg(); topbarLoad(); pLoad(); leagueStatus(true); } catch (e) { $("cfgMsg").textContent = e.message; }
 }
 async function loadLeagues() {
   try { const l = await api("/api/leagues");
-    $("leagueList").innerHTML = l.map(x => `<button class="btn sm" style="margin:2px" onclick="$('cLeague').value='${esc(x.name)}'">${esc(x.name)}${x.indexed ? "" : " (chưa có giá)"}</button>`).join(""); }
+    const btn = x => `<button class="btn sm" style="margin:2px" onclick="$('cLeague').value='${esc(x.name)}'; $('cLeagueAuto').checked=false">${esc(x.name)}${x.indexed ? "" : " (chưa có giá)"}</button>`;
+    const cur = l.filter(x => !x.old), old = l.filter(x => x.old);
+    $("leagueList").innerHTML = `<div class="muted" style="font-size:12px">Đang chạy:</div>` + (cur.map(btn).join("") || `<span class="muted">–</span>`)
+      + (old.length ? `<div class="muted" style="font-size:12px;margin-top:6px">Đã kết thúc:</div>` + old.map(btn).join("") : "")
+      + `<div class="muted" style="font-size:12px;margin-top:6px">Chọn tay một league sẽ tắt "Tự chuyển" – bấm Lưu.</div>`; }
   catch (e) { $("leagueList").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
 }
 async function topbarLoad() {
@@ -511,7 +531,7 @@ async function topbarLoad() {
   $("fltState").innerHTML = `<span class="${old ? "err" : "pos"}">${days < 1 ? Math.round(days * 24) + " giờ" : days.toFixed(1) + " ngày"} trước</span>`;
   $("fltBox").title = `${f.online ? "Online filter" : "Filter"}: ${f.file || ""}\nCập nhật: ${when(f.mtime)}\nThư mục: ${f.dir}`;
 }
-(async () => { await loadCfg(); pLoad(); topbarLoad(); setInterval(topbarLoad, 600000); })();
+(async () => { await loadCfg(); pLoad(); topbarLoad(); leagueStatus(); setInterval(topbarLoad, 600000); setInterval(leagueStatus, 300000); })();
 </script>
 </body>
 </html>

@@ -16,6 +16,7 @@ USER_AGENT = "poe2-local-tools/0.1 (personal local tool)"
 @dataclass
 class Config:
     league: str = ""                # poe.ninja / trade league name, e.g. "Runes of Aldur"
+    league_auto: bool = True        # tự chuyển sang league thử thách mới nhất khi poe.ninja liệt kê
     # game log (map tracker / trade history) + filter age
     client_log_path: str = ""       # empty = auto-detect logs/Client.txt
     poe_docs_path: str = ""         # "My Games/Path of Exile 2" folder; empty = auto-detect

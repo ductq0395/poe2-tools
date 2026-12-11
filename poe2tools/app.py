@@ -15,7 +15,7 @@ from . import config as cfgmod
 from . import flip
 from .db import DB
 from .gamelog import LogReader, candidates, filter_status, find_log
-from .prices import Prices
+from .prices import Prices, pick_league
 
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("POE2_TOOLS_PORT", "8788"))
@@ -67,6 +67,38 @@ def setup_logging() -> Path:
     return path
 
 
+async def check_league() -> dict:
+    """Xem league đang chọn còn chạy không; league_auto bật thì chuyển sang league thử thách mới nhất."""
+    c = cfg()
+    info = state.setdefault("league_info", {})
+    try:
+        ls = await state["prices"].leagues()
+    except Exception as e:  # noqa: BLE001
+        info.update(checked=time.time(), error=str(e))
+        return info
+    current = [l for l in ls if not l["old"]]
+    newest = pick_league(current)
+    msg = ""
+    if c.league_auto and newest and newest != c.league:
+        old = c.league
+        c.league = newest
+        cfgmod.save(c)
+        msg = f"Đã tự chuyển league: {old or '(trống)'} → {newest}"
+        log.info(msg)
+    me = next((l for l in ls if l["name"] == c.league), None)
+    info.update(checked=time.time(), error="", newest=newest, msg=msg or info.get("msg", ""),
+                ended=bool(me and me["old"]), unknown=bool(c.league and not me),
+                indexed=bool(me and me.get("indexed")))
+    return info
+
+
+async def league_loop():
+    while True:
+        await check_league()
+        # chưa có league thử thách (vd trước giờ mở league) → hỏi lại sau 10 phút, có rồi thì 1 giờ
+        await asyncio.sleep(600 if not state["league_info"].get("newest") else 3600)
+
+
 async def flip_auto_loop():
     """Tự quét tab Flip theo cfg.flip_auto_minutes (xem flip.auto_step)."""
     await asyncio.sleep(20)
@@ -88,9 +120,11 @@ async def lifespan(app: FastAPI):
     state["flip"] = flip.FlipScanner()
     task = asyncio.create_task(log_loop())
     flip_task = asyncio.create_task(flip_auto_loop())
+    league_task = asyncio.create_task(league_loop())
     yield
     task.cancel()
     flip_task.cancel()
+    league_task.cancel()
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None)
@@ -130,6 +164,13 @@ async def set_config(body: dict):
             setattr(c, k, v)
     cfgmod.save(c)
     return c.public()
+
+
+@app.get("/api/league/status")
+async def league_status(refresh: bool = False):
+    if refresh or not state.get("league_info", {}).get("checked"):
+        await check_league()
+    return {"league": cfg().league, "auto": cfg().league_auto, **state.get("league_info", {})}
 
 
 @app.get("/api/leagues")

@@ -672,7 +672,14 @@ def run(game_path: str, *, minimap: bool, reveal: float, colormods: bool, mod_ch
 
     backup = Backup(path.resolve())
     store = open_store(path, writable=not dry_run)
-    summary = {"changed": [], "unchanged": 0, "mod_blocks": 0, "dry_run": dry_run}
+    summary = {"changed": [], "unchanged": 0, "mod_blocks": 0, "dry_run": dry_run, "missed": []}
+    names = {VIS_FILE: "Minimap (lộ bản đồ)", BLEND_FILE: "Minimap (màu nền/viền)", FOG_FILE: "Atlas Fog",
+             STATDESC_DIR: "Color Mods"}
+
+    def miss(p: str, why: str) -> None:
+        """Patch đang bật nhưng không áp được (game đổi file sau update) – báo rõ thay vì im lặng bỏ qua."""
+        summary["missed"].append({"file": p, "patch": names.get(p, p), "why": why})
+        log(f"  ⚠ {names.get(p, p)}: {why} – PoeRedux/tool có thể cần cập nhật cho bản game mới")
     try:
         log("Đọc _.index.bin …")
         index_bundle = Bundle(store.read("_.index.bin"))
@@ -704,7 +711,10 @@ def run(game_path: str, *, minimap: bool, reveal: float, colormods: bool, mod_ch
         for p in wanted:
             rec = files.get(murmur64a(p.lower().encode()))
             if rec is None:
-                log(f"  ! không có trong index: {p}")
+                if wanted[p] is not None:
+                    miss(p, f"không còn file {p} trong game")
+                else:
+                    log(f"  ! không có trong index: {p}")
                 continue
             by_bundle.setdefault(rec[1], []).append(p)
 
@@ -735,6 +745,8 @@ def run(game_path: str, *, minimap: bool, reveal: float, colormods: bool, mod_ch
                     source = legacy if legacy is not None else backup.source_for(p, current)
                     new = tf(source)
                     if new is None:
+                        if p in names:
+                            miss(p, "không tìm thấy đoạn cần sửa trong file")
                         new = source
                 if new == current:
                     summary["unchanged"] += 1
@@ -760,6 +772,11 @@ def run(game_path: str, *, minimap: bool, reveal: float, colormods: bool, mod_ch
             on = sum(1 for g in mod_choices.values() if g)
             log(f"Dòng mod được tô màu tìm thấy trong game: {summary['mod_blocks']} (đang bật {on} loại; "
                 "một stat có thể xuất hiện ở nhiều file, stat game không còn dùng sẽ không thấy)")
+            if on and not summary["mod_blocks"]:
+                miss(STATDESC_DIR, "không tô được dòng mod nào (danh sách stat có thể đã đổi)")
+        if summary["missed"]:
+            log(f"⚠ {len(summary['missed'])} patch không khớp với file game hiện tại. Các patch khác vẫn "
+                + ("được áp dụng." if not dry_run else "áp dụng được."))
         if not writes:
             log("Không có gì cần thay đổi.")
             return summary

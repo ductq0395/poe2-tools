@@ -7,6 +7,9 @@ Checked 22/11/2026:
   Types with data: Currency, Fragments, Essences, Runes, SoulCores, Expedition, Delirium, Abyss, Breach, Idols,
   Ritual, UncutGems, LineageSupportGems (Omens empty).
 - /poe2/api/economy/stash/... (uniques, gems…) -> 404 for PoE2.
+
+11/12/2026 (trước 1.0): league cũ chuyển sang oldEconomyLeagues; core.primary của Standard là "chaos"
+(secondary "divine") – không được giả định primary = divine nữa, mọi giá đi qua primary_to_div().
 """
 from __future__ import annotations
 
@@ -23,6 +26,35 @@ TYPES = ["Currency", "Fragments", "Essences", "Runes", "SoulCores", "Expedition"
          "Idols", "Ritual", "UncutGems", "LineageSupportGems", "Omens"]
 
 
+def is_challenge(l: dict) -> bool:
+    """League thử thách softcore trade (không phải Standard/Hardcore/HC/SSF/private)."""
+    n = (l.get("name") or "").lower()
+    return (not l.get("hardcore") and not l.get("isPrivate") and n not in ("standard", "hardcore")
+            and not n.startswith("hc ") and "hardcore" not in n and "ruthless" not in n and "ssf" not in n.split())
+
+
+def pick_league(current: list[dict]) -> str | None:
+    """League thử thách đang chạy (poe.ninja liệt kê league mới nhất trước)."""
+    return next((l["name"] for l in current if is_challenge(l)), None)
+
+
+def primary_to_div(data: dict, divine_in_primary: float | None = None) -> float | None:
+    """Hệ số đổi primaryValue của 1 overview ra divine.
+    primary = divine → 1. Khác (vd chaos) → 1 / giá Divine Orb tính bằng primary: lấy từ dòng "divine" của
+    chính overview đó, hoặc divine_in_primary (từ overview Currency), cuối cùng core.rates.divine."""
+    core = data.get("core") or {}
+    prim = (core.get("primary") or "divine").lower()
+    if prim == "divine":
+        return 1.0
+    for ln in data.get("lines", []):
+        if ln.get("id") == "divine" and ln.get("primaryValue"):
+            return 1 / float(ln["primaryValue"])
+    if divine_in_primary:
+        return 1 / divine_in_primary
+    r = (core.get("rates") or {}).get("divine")
+    return float(r) if r else None      # rates = số món mỗi 1 primary
+
+
 class Prices:
     def __init__(self):
         self.league = ""
@@ -34,17 +66,24 @@ class Prices:
         self._lock = asyncio.Lock()
 
     async def leagues(self) -> list[dict]:
+        """League hiện tại (old=False) rồi league đã kết thúc (old=True)."""
         async with httpx.AsyncClient(headers={"User-Agent": USER_AGENT}, timeout=30) as c:
             r = await c.get(f"{NINJA}/data/index-state")
             r.raise_for_status()
-            return [{"name": l["name"], "indexed": l.get("indexed"), "hardcore": l.get("hardcore")}
-                    for l in r.json().get("economyLeagues", [])]
+            d = r.json()
+        out = []
+        for key, old in (("economyLeagues", False), ("oldEconomyLeagues", True)):
+            for l in d.get(key, []):
+                out.append({"name": l["name"], "indexed": l.get("indexed"), "hardcore": l.get("hardcore"),
+                            "isPrivate": l.get("isPrivate"), "old": old, "challenge": is_challenge(l)})
+        return out
 
     async def refresh(self, league: str, max_age: float = 1800) -> None:
         async with self._lock:
             if league == self.league and time.time() - self.loaded_at < max_age:
                 return
             items, div, rates, errors = [], {}, {}, []
+            div_in_primary = None      # giá Divine Orb theo primary, lấy từ overview Currency (TYPES[0])
             async with httpx.AsyncClient(headers={"User-Agent": USER_AGENT}, timeout=30) as c:
                 for t in TYPES:
                     try:
@@ -57,21 +96,34 @@ class Prices:
                         errors.append(f"{t}: {e}")
                         continue
                     core = data.get("core") or {}
-                    if core.get("rates") and not rates:
+                    prim = (core.get("primary") or "divine").lower()
+                    if prim == "divine" and core.get("rates") and not rates:
                         rates = {k: float(v) for k, v in core["rates"].items()}
+                    if prim != "divine" and div_in_primary is None:
+                        div_in_primary = next((float(ln["primaryValue"]) for ln in data.get("lines", [])
+                                               if ln.get("id") == "divine" and ln.get("primaryValue")), None)
+                    k = primary_to_div(data, div_in_primary)
+                    if not data.get("lines"):
+                        continue
+                    if not k:
+                        errors.append(f"{t}: không đổi được '{prim}' ra divine")
+                        continue
                     meta = {i["id"]: i for i in data.get("items", [])}
                     for ln in data.get("lines", []):
                         m = meta.get(ln.get("id"))
                         if not m:
                             continue
-                        v = float(ln.get("primaryValue") or 0)
+                        v = float(ln.get("primaryValue") or 0) * k
                         sp = ln.get("sparkline") or {}
                         items.append({"id": m["id"], "detailsId": m.get("detailsId"), "name": m["name"], "type": t,
-                                      "div": v, "volume": float(ln.get("volumePrimaryValue") or 0),
+                                      "div": v, "volume": float(ln.get("volumePrimaryValue") or 0) * k,
                                       "change": sp.get("totalChange"), "spark": sp.get("data") or [],
                                       "icon": POECDN + m["image"] if m.get("image") else ""})
                         div.setdefault(m["name"], v)
             div["Divine Orb"] = 1.0
+            for key, name in (("exalted", "Exalted Orb"), ("chaos", "Chaos Orb")):
+                if not rates.get(key) and div.get(name):
+                    rates[key] = 1 / div[name]      # số món mỗi divine
             if not items:
                 errors.insert(0, f"không có giá cho league '{league}' – sai tên league?")
             self.league, self.items, self.div, self.rates, self.errors = league, items, div, rates, errors
