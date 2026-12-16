@@ -176,6 +176,7 @@
         <span class="muted" style="margin-left:12px">độ hiện vùng chưa đi <input id="ptReveal" type="number" min="0" max="1" step="0.02" style="width:70px" onchange="savePatch()"> (0–1, mặc định 0.18)</span></label>
       <label style="display:flex;gap:8px;align-items:center;color:var(--text)"><input type="checkbox" id="ptColor" onchange="savePatch()"> <b>Color Mods</b> – tô màu dòng mod waystone theo nhóm</label>
       <label style="display:flex;gap:8px;align-items:center;color:var(--text)"><input type="checkbox" id="ptFog" onchange="savePatch()"> <b>Atlas Fog</b> – bỏ sương mù che Atlas</label>
+      <label style="display:flex;gap:8px;align-items:center;color:var(--text)"><input type="checkbox" id="ptDeli" onchange="savePatch()"> <b>Delirium</b> – bỏ sương mù và tro Delirium (cơ chế, thưởng vẫn giữ nguyên)</label>
       <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn" onclick="runPatch('dry')">Kiểm tra (không ghi)</button>
         <button class="btn gold" onclick="runPatch('apply')">Áp dụng</button>
@@ -451,7 +452,7 @@ function glRender() {
 async function loadPatch() {
   PT = await api("/api/patch");
   if (document.activeElement !== $("ptPath")) $("ptPath").value = PT.path || "";
-  $("ptMinimap").checked = PT.minimap; $("ptColor").checked = PT.colormods; $("ptFog").checked = PT.atlasfog; $("ptReveal").value = PT.reveal;
+  $("ptMinimap").checked = PT.minimap; $("ptColor").checked = PT.colormods; $("ptFog").checked = PT.atlasfog; $("ptDeli").checked = !!PT.delirium; $("ptReveal").value = PT.reveal;
   const warn = [];
   if (!PT.ooz) warn.push("Thiếu thư viện pyooz – chạy: pipx install -e --force ~/Downloads/poe2-tools rồi bật lại app.");
   if (PT.game_running) warn.push("Game đang chạy – tắt game trước khi Áp dụng.");
@@ -486,7 +487,7 @@ function renderPatchJob(j) {
 }
 async function savePatch(extra = {}) {
   await post("/api/patch/settings", { patch_game_path: $("ptPath").value.trim(), patch_minimap: $("ptMinimap").checked,
-    patch_colormods: $("ptColor").checked, patch_atlasfog: $("ptFog").checked, minimap_reveal: Math.min(1, Math.max(0, +$("ptReveal").value || 0)), ...extra });
+    patch_colormods: $("ptColor").checked, patch_atlasfog: $("ptFog").checked, patch_delirium: $("ptDeli").checked, minimap_reveal: Math.min(1, Math.max(0, +$("ptReveal").value || 0)), ...extra });
   await loadPatch();
 }
 function setModChoice(key, g) { savePatch({ mod_choices: { ...Object.fromEntries(PT.lines.map(l => [l.key, PT.choices[l.key] || ""])), [key]: g } }); }

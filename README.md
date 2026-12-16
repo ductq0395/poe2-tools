@@ -86,6 +86,7 @@ App đọc `logs/Client.txt` của PoE2 mỗi 20 giây (tự tìm, vd `/mnt/game
 - **Minimap**: hiện toàn bộ minimap ngay từ đầu, chỉnh được độ hiện vùng chưa đi (mặc định 0.18).
 - **Color Mods**: tô màu dòng mod waystone theo 5 nhóm (Dangerous, Annoying, Good, Great, Neutral), đổi được nhóm từng dòng và màu từng nhóm. Danh sách 68 dòng + nhóm mặc định lấy từ PoeRedux.
 - **Atlas Fog**: bỏ sương mù che Atlas.
+- **Delirium**: bỏ sương mù và tro Delirium (thay các object trong `metadata/effects/environment/league_affliction` và màn sương toàn màn hình `guidingfog.ao` bằng object rỗng, như PoeRedux). Fog vẫn tồn tại về mặt cơ chế – chỉ không vẽ ra.
 
 Cách dùng: tắt game → nhập `Content.ggpk` (standalone, vd `/mnt/games/Path of Exile 2/Content.ggpk`) hoặc `Bundles2/_.index.bin` (Steam/Epic) → **Kiểm tra** → **Áp dụng**. Sau mỗi lần game update phải áp dụng lại – luôn bấm **Kiểm tra** trước: patch nào không còn khớp file game (game đổi shader/file) sẽ hiện "⚠ Không khớp…", tắt patch đó hoặc chờ PoeRedux cập nhật. Bản gốc backup ở `~/.config/poe2-tools/game-backup/`, nút **Khôi phục bản gốc** trả lại tất cả. Cần `pyooz` (có sẵn trong dependency). Sửa file game vi phạm ToS của GGG, có rủi ro bị ban.
 

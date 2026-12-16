@@ -371,7 +371,7 @@ async def patch_info():
     from . import gamepatch as gp
     c = cfg()
     return {"path": c.patch_game_path, "minimap": c.patch_minimap, "colormods": c.patch_colormods,
-            "atlasfog": c.patch_atlasfog, "reveal": c.minimap_reveal,
+            "atlasfog": c.patch_atlasfog, "delirium": c.patch_delirium, "reveal": c.minimap_reveal,
             "lines": [{"key": k, "text": t, "cat": cat, "default": g} for k, t, cat, g in gp.MOD_LINES],
             "choices": _mod_choices(c), "colors": _group_colors(c), "groups": list(gp.GROUP_COLORS),
             "ooz": gp.ooz is not None, "game_running": gp.game_running(),
@@ -381,7 +381,7 @@ async def patch_info():
 @app.post("/api/patch/settings")
 async def patch_settings(body: dict):
     c = cfg()
-    for k in ("patch_game_path", "patch_minimap", "patch_colormods", "patch_atlasfog", "minimap_reveal",
+    for k in ("patch_game_path", "patch_minimap", "patch_colormods", "patch_atlasfog", "patch_delirium", "minimap_reveal",
               "mod_choices", "group_colors"):
         if k in body:
             setattr(c, k, body[k])
@@ -407,7 +407,7 @@ async def patch_run(body: dict):
     def work():
         return gp.run(c.patch_game_path, minimap=c.patch_minimap, reveal=float(c.minimap_reveal),
                       colormods=c.patch_colormods, mod_choices=_mod_choices(c), group_colors=_group_colors(c),
-                      atlasfog=c.patch_atlasfog, dry_run=mode == "dry", restore_all=mode == "restore", log=say)
+                      atlasfog=c.patch_atlasfog, delirium=c.patch_delirium, dry_run=mode == "dry", restore_all=mode == "restore", log=say)
 
     async def job():
         try:

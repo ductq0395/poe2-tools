@@ -34,6 +34,7 @@ class Config:
     patch_minimap: bool = True
     patch_colormods: bool = True
     patch_atlasfog: bool = True
+    patch_delirium: bool = True      # bỏ sương mù / tro Delirium
     minimap_reveal: float = 0.18
     mod_choices: dict = field(default_factory=dict)     # stat id -> group, "" = off; missing = default
     group_colors: dict = field(default_factory=dict)    # group -> "#rrggbb"; missing = default

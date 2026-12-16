@@ -4,6 +4,8 @@
                PoeRedux's statement-matching edits so a file patched earlier is matched too.
 * Color Mods – color waystone / map mod lines by group (data/statdescriptions/*.csd).
 * Atlas Fog  – no fog over the Atlas (metadata/materials/environment/worldmap/worldmap_fogofwar.fxgraph).
+* Delirium   – no Delirium fog / ash (Delirium.cs): the .ao/.aoc objects under
+               metadata/effects/environment/league_affliction and the full-screen guiding fog become empty objects.
 
 Works on standalone Content.ggpk and Steam/Epic Bundles2/_.index.bin.
 Modifying game files is against GGG's ToS – the user accepts that risk.
@@ -32,6 +34,8 @@ STATDESC_DIR = "data/statdescriptions"       # PoE2 (PoE1 uses metadata/statdesc
 VIS_FILE = "shaders/minimap_visibility_pixel.hlsl"
 BLEND_FILE = "shaders/minimap_blending_pixel.hlsl"
 FOG_FILE = "metadata/materials/environment/worldmap/worldmap_fogofwar.fxgraph"
+DELIRIUM_DIR = "metadata/effects/environment/league_affliction"
+DELIRIUM_GUIDING = "metadata/effects/weather_attachments/league_delirium/guidingfog.ao"
 
 GROUP_COLORS = {  # PoeRedux defaults
     "Dangerous": "#d12e2e",
@@ -187,6 +191,55 @@ def patch_fog(data: bytes) -> bytes | None:
     if out == body:
         return None
     return b"\xff\xfe" + out.encode("utf-16-le")
+
+# --- Delirium (Delirium.cs): swap each fog/ash object for a stripped one with the same parent ---
+def _lines(*ls: str) -> str:
+    return "\r\n".join(ls)  # game files use CR LF
+
+
+_EMPTY_FMT = _lines("version 3", 'extends "Metadata/FmtParent"')
+_FMT_RENDER = _lines("version 3", 'extends "Metadata/FmtParent"', "",
+                     "client", "{", "\tAnimatedRender", "\t{", "\t\tcannot_be_disabled = true", "\t}", "}")
+_WEATHER_RIG = _lines(  # bare rig: skeleton + bones stay so anything attached still finds them
+    "version 3",
+    'extends "Metadata/Parent"',
+    "BaseAnimationEvents", "{", "}",
+    "AnimationController", "{",
+    '\tmetadata = "Art/Models/Effects/enviro_effects/weather_attachments/generic_rig/weather_rig.amd"',
+    "}",
+    "client", "{",
+    "\tClientAnimationController", "\t{",
+    '\t\tskeleton = "Art/Models/Effects/enviro_effects/weather_attachments/generic_rig/weather_rig.ast"',
+    "\t}",
+    "\tBoneGroups", "\t{",
+    '\t\tbone_group = "box false aux_box1 aux_box2 aux_box3 "',
+    "\t}",
+    "}")
+
+
+def delirium_edit(text: str) -> str | None:
+    if "Metadata/FmtParent" in text:
+        new = _FMT_RENDER if "AnimatedRender" in text else _EMPTY_FMT
+    elif "Metadata/Parent" in text:
+        new = _WEATHER_RIG
+    else:
+        return None
+    return None if text.lstrip("\ufeff") == new else new
+
+
+def make_delirium_transform(counter: dict, fmt_only: bool = False) -> Callable[[bytes], bytes | None]:
+    """fmt_only: guidingfog.ao – strip only the FmtParent mesh object, never a rig (wind_stream has its own)."""
+    def tf(data: bytes) -> bytes | None:
+        text = data.decode("utf-16-le", "replace")
+        if not text or (fmt_only and "Metadata/FmtParent" not in text):
+            return None
+        new = delirium_edit(text)
+        if new is None:
+            return None
+        counter["delirium"] = counter.get("delirium", 0) + 1
+        return b"\xff\xfe" + new.encode("utf-16-le")
+    return tf
+
 
 # --- Color Mods (ColorMods.cs) ---
 _OUR_MARKUP = re.compile(r"<rgb\(\d+,\d+,\d+\)>\{\{(.*?)\}\}")
@@ -576,11 +629,12 @@ def decode_paths(data: bytes) -> list[str]:
     return out
 
 
-def list_dir_files(dirs: dict, path_bundle: bytes, directory: str, suffix: str) -> list[str]:
+def list_dir_files(dirs: dict, path_bundle: bytes, directory: str, suffix: str | tuple[str, ...],
+                   recursive: bool = False) -> list[str]:
     data = Bundle(path_bundle).read_all()
     rec = dirs.get(murmur64a(directory.lower().encode()))
     prefix = directory.lower().rstrip("/") + "/"
-    if rec:
+    if rec and not recursive:
         off, size = rec
         hits = [p for p in decode_paths(data[off:off + size]) if p.lower().startswith(prefix) and p.lower().endswith(suffix)]
         if hits:
@@ -658,7 +712,7 @@ def open_store(path: Path, writable: bool):
 
 
 def run(game_path: str, *, minimap: bool, reveal: float, colormods: bool, mod_choices: dict[str, str | None],
-        group_colors: dict[str, str], atlasfog: bool, dry_run: bool = False, restore_all: bool = False,
+        group_colors: dict[str, str], atlasfog: bool, delirium: bool = False, dry_run: bool = False, restore_all: bool = False,
         log: Callable[[str], None] = print) -> dict:
     """Bring the game files to the wanted state. Each file always starts from its original, so turning a
     patch off restores that file, and changing colors does not stack."""
@@ -674,7 +728,7 @@ def run(game_path: str, *, minimap: bool, reveal: float, colormods: bool, mod_ch
     store = open_store(path, writable=not dry_run)
     summary = {"changed": [], "unchanged": 0, "mod_blocks": 0, "dry_run": dry_run, "missed": []}
     names = {VIS_FILE: "Minimap (lộ bản đồ)", BLEND_FILE: "Minimap (màu nền/viền)", FOG_FILE: "Atlas Fog",
-             STATDESC_DIR: "Color Mods"}
+             STATDESC_DIR: "Color Mods", DELIRIUM_DIR: "Delirium"}
 
     def miss(p: str, why: str) -> None:
         """Patch đang bật nhưng không áp được (game đổi file sau update) – báo rõ thay vì im lặng bỏ qua."""
@@ -703,6 +757,17 @@ def run(game_path: str, *, minimap: bool, reveal: float, colormods: bool, mod_ch
             log(f"  {len(csd)} file .csd trong {STATDESC_DIR}")
             for p in csd:
                 wanted[p] = tf
+        if delirium and not restore_all:
+            log("Tìm file hiệu ứng Delirium (.ao/.aoc) …")
+            dl = list_dir_files(dirs, path_bundle, DELIRIUM_DIR, (".ao", ".aoc"), recursive=True)
+            log(f"  {len(dl)} file trong {DELIRIUM_DIR}")
+            if not dl:
+                miss(DELIRIUM_DIR, f"không còn thư mục {DELIRIUM_DIR} trong game")
+            dtf = make_delirium_transform(counter)
+            for p in dl:
+                wanted[p] = dtf
+            if files.get(murmur64a(DELIRIUM_GUIDING.encode())):
+                wanted[DELIRIUM_GUIDING] = make_delirium_transform(counter, fmt_only=True)
         for p in backup.patched():          # anything we patched before and is now off -> original
             wanted.setdefault(p, None)
 
@@ -768,6 +833,12 @@ def run(game_path: str, *, minimap: bool, reveal: float, colormods: bool, mod_ch
             writes.append((rel, b.serialize()))
 
         summary["mod_blocks"] = counter.get("blocks", 0)
+        if delirium and not restore_all:
+            summary["delirium"] = counter.get("delirium", 0)
+            already = sum(1 for p in backup.patched() if p.startswith(DELIRIUM_DIR) or p == DELIRIUM_GUIDING)
+            log(f"Delirium: {summary['delirium']} object sương mù/tro được thay bằng object rỗng")
+            if not summary["delirium"] and not already:
+                miss(DELIRIUM_DIR, "không có object Delirium nào khớp (cấu trúc file có thể đã đổi)")
         if colormods and not restore_all:
             on = sum(1 for g in mod_choices.values() if g)
             log(f"Dòng mod được tô màu tìm thấy trong game: {summary['mod_blocks']} (đang bật {on} loại; "
