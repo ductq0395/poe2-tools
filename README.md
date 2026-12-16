@@ -88,6 +88,8 @@ App đọc `logs/Client.txt` của PoE2 mỗi 20 giây (tự tìm, vd `/mnt/game
 - **Atlas Fog**: bỏ sương mù che Atlas.
 - **Delirium**: bỏ sương mù và tro Delirium (thay các object trong `metadata/effects/environment/league_affliction` và màn sương toàn màn hình `guidingfog.ao` bằng object rỗng, như PoeRedux). Fog vẫn tồn tại về mặt cơ chế – chỉ không vẽ ra.
 
+Cách ghi (giống PoeRedux 1.2.3): không sửa bundle gốc của game; mọi file đã patch nằm trong bundle riêng `Bundles2/Folders/Poe2Tools_0|1.bundle.bin`, `_.index.bin` giữ hash cũ và không tính lại hash thư mục nào, nên launcher không "sửa" mất patch khi mở game (cách cũ trước 16/12 bị launcher ghi đè ở bản 1.0).
+
 Cách dùng: tắt game → nhập `Content.ggpk` (standalone, vd `/mnt/games/Path of Exile 2/Content.ggpk`) hoặc `Bundles2/_.index.bin` (Steam/Epic) → **Kiểm tra** → **Áp dụng**. Sau mỗi lần game update phải áp dụng lại – luôn bấm **Kiểm tra** trước: patch nào không còn khớp file game (game đổi shader/file) sẽ hiện "⚠ Không khớp…", tắt patch đó hoặc chờ PoeRedux cập nhật. Bản gốc backup ở `~/.config/poe2-tools/game-backup/`, nút **Khôi phục bản gốc** trả lại tất cả. Cần `pyooz` (có sẵn trong dependency). Sửa file game vi phạm ToS của GGG, có rủi ro bị ban.
 
 ### Cài đặt

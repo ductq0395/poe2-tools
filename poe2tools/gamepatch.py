@@ -8,6 +8,11 @@
                metadata/effects/environment/league_affliction and the full-screen guiding fog become empty objects.
 
 Works on standalone Content.ggpk and Steam/Epic Bundles2/_.index.bin.
+
+Storage (same as PoeRedux 1.2.3, 13/12/2026): the game's own bundles are never changed. Every patched file lives in
+one bundle of ours, Bundles2/Folders/Poe2Tools_<0|1>.bundle.bin, and the index points those files there; turning a
+patch off points the file back to its untouched original. _.index.bin keeps its stored hash and no directory hash
+is recomputed, so the launcher sees nothing changed and does not "repair" the patch away.
 Modifying game files is against GGG's ToS – the user accepts that risk.
 """
 from __future__ import annotations
@@ -377,6 +382,15 @@ class Bundle:
     def read_all(self) -> bytes:
         return b"".join(self.raw_chunk(i) for i in range(len(self.chunks)))
 
+    @classmethod
+    def from_raw(cls, raw: bytes, template: "Bundle") -> "Bundle":
+        """A new bundle holding `raw` as stored (uncompressed) Oodle blocks, header fields copied from `template`."""
+        b = cls.__new__(cls)
+        b.compressor, b.unk1, b.chunk_size, b.unk = template.compressor, template.unk1, 0x40000, list(template.unk)
+        b.unc, b._raw = len(raw), {}
+        b.chunks = [b.stored(raw[i:i + b.chunk_size]) for i in range(0, len(raw), b.chunk_size)]
+        return b
+
     def stored(self, raw: bytes) -> bytes:
         # Oodle block header: 0x0C magic | 0x40 uncompressed | 0x80 restart, then decoder type
         return bytes((0xCC, DECODER_TYPE.get(self.compressor, 6))) + raw
@@ -476,14 +490,23 @@ class Ggpk:
         data_off = off + 44 + name_len * self.cw
         return self._read(data_off, off + length - data_off)
 
-    def write_file(self, path: str, content: bytes) -> list[tuple[dict, int]]:
+    def exists(self, path: str) -> bool:
+        try:
+            self.find(path)
+            return True
+        except FileNotFoundError:
+            return False
+
+    def write_file(self, path: str, content: bytes, keep_hash: bool = False) -> list[tuple[dict, int]]:
+        """Replace an existing file. keep_hash: store the old sha256 instead of the new one (for _.index.bin)."""
         chain = self.find(path)
         d, i = chain[-1]
         old_off = d["entries"][i][1]
         old_len, tag, name_len = struct.unpack("<I4si", self._read(old_off, 12))
+        digest = self._read(old_off + 12, 32) if keep_hash else hashlib.sha256(content).digest()
         name_raw = self._read(old_off + 44, name_len * self.cw)  # includes terminator
         rec_len = 44 + len(name_raw) + len(content)
-        rec = struct.pack("<I4si", rec_len, TAG_FILE, name_len) + hashlib.sha256(content).digest() + name_raw
+        rec = struct.pack("<I4si", rec_len, TAG_FILE, name_len) + digest + name_raw
         # 1) write the new record into a free slot (best fit) or at the end of the file
         new_off = self._alloc(rec_len)
         self.f.seek(new_off)
@@ -531,6 +554,47 @@ class Ggpk:
         self.f.flush()
         return off
 
+    def add_file(self, dir_path: str, name: str, content: bytes) -> None:
+        """Create a new file in an existing directory. The directory record is rewritten with one more entry
+        (sorted by name hash) but keeps its stored hash, like PoeRedux does for Bundles2/Folders."""
+        chain = self.find(dir_path)
+        parent, pi = chain[-1]
+        d = self.read_dir(parent["entries"][pi][1])
+        # safety: our name hash must reproduce the hashes already stored in this directory
+        for h, off in d["entries"][:50]:
+            if name_hash(self.node_info(off)[1]) != h:
+                raise RuntimeError("Hash tên trong GGPK không khớp thuật toán – dừng để tránh hỏng file game.")
+        nh = name_hash(name)
+        if any(h == nh for h, _o in d["entries"]):
+            raise RuntimeError(f"{dir_path}/{name} đã tồn tại")
+        name_raw = name.encode(self.enc) + b"\0" * self.cw
+        rec_len = 44 + len(name_raw) + len(content)
+        file_off = self._alloc(rec_len)
+        self.f.seek(file_off)
+        self.f.write(struct.pack("<I4si", rec_len, TAG_FILE, len(name) + 1) + hashlib.sha256(content).digest() + name_raw)
+        self.f.write(content)
+        self.f.flush()
+        # rewrite the directory record with the new entry
+        old_off, old_len = d["off"], d["length"]
+        head = self._read(old_off, d["ent_off"] - old_off)              # length,tag,name_len,count,hash,name
+        entries = sorted(d["entries"] + [(nh, file_off)], key=lambda e: e[0])
+        new_len = len(head) + 12 * len(entries)
+        rec = struct.pack("<I4sii", new_len, TAG_PDIR, struct.unpack_from("<i", head, 8)[0], len(entries)) + head[16:] \
+            + b"".join(struct.pack("<Iq", h, o) for h, o in entries)
+        new_off = self._alloc(new_len)
+        self.f.seek(new_off)
+        self.f.write(rec)
+        self.f.flush()
+        self.f.seek(parent["ent_off"] + 12 * pi + 4)
+        self.f.write(struct.pack("<q", new_off))
+        self.f.flush()
+        self.f.seek(old_off)
+        self.f.write(struct.pack("<I4sq", old_len, TAG_FREE, self.first_free))
+        self.first_free = old_off
+        self.f.seek(20)
+        self.f.write(struct.pack("<q", old_off))
+        self.f.flush()
+
     def renew_hashes(self, paths: list[str]) -> None:
         """Recompute directory hashes bottom-up, but keep Root and its direct children unchanged
         (same rule as LibGGPK3, otherwise the launcher re-downloads everything)."""
@@ -552,21 +616,41 @@ class Ggpk:
 
 
 # --------------------------------------------------------------------------- storage backends
+def name_hash(name: str) -> int:
+    """GGPK directory entry hash: MurmurHash2 (seed 0) of the lowercase UTF-16 name (LibGGPK3 TreeNode.GetNameHash)."""
+    data = name.lower().encode("utf-16-le")
+    m, M = 0x5BD1E995, 0xFFFFFFFF
+    h = len(data) & M
+    n4 = len(data) // 4
+    for (k,) in struct.iter_unpack("<I", data[:n4 * 4]):
+        k = (k * m) & M
+        h = ((h * m) & M) ^ (((k ^ (k >> 24)) * m) & M)
+    rem = data[n4 * 4:]
+    if rem:
+        h = ((h ^ int.from_bytes(rem, "little")) * m) & M
+    h = ((h ^ (h >> 13)) * m) & M
+    return h ^ (h >> 15)
+
+
 class GgpkStore:
+    """No directory hash is recomputed (PoeRedux 1.2.3): Bundles2/Folders and _.index.bin keep their stored hashes,
+    so Root/Bundles2 hashes stay valid and the launcher does not re-verify and undo the patch."""
+
     def __init__(self, path: Path, writable: bool):
         self.g = Ggpk(path, writable)
-        self.written: list[str] = []
 
     def read(self, rel: str) -> bytes:
         return self.g.read_file("Bundles2/" + rel)
 
-    def write(self, rel: str, data: bytes) -> None:
-        self.g.write_file("Bundles2/" + rel, data)
-        self.written.append("Bundles2/" + rel)
+    def write(self, rel: str, data: bytes, keep_hash: bool = False) -> None:
+        full = "Bundles2/" + rel
+        if self.g.exists(full):
+            self.g.write_file(full, data, keep_hash=keep_hash)
+        else:
+            d, _, name = full.rpartition("/")
+            self.g.add_file(d, name, data)
 
     def finish(self) -> None:
-        if self.written:
-            self.g.renew_hashes(self.written)
         self.g.close()
 
 
@@ -577,7 +661,7 @@ class DirStore:
     def read(self, rel: str) -> bytes:
         return (self.root / rel).read_bytes()
 
-    def write(self, rel: str, data: bytes) -> None:
+    def write(self, rel: str, data: bytes, keep_hash: bool = False) -> None:
         p = self.root / rel
         tmp = p.with_name(p.name + ".tmp")
         tmp.write_bytes(data)
@@ -671,11 +755,14 @@ class Backup:
             return self._orig(path).read_bytes()
         return None
 
-    def record(self, path: str, original: bytes, written: bytes) -> None:
+    def record(self, path: str, original: bytes, written: bytes, orig_loc: list | None = None) -> None:
         p = self._orig(path)
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_bytes(original)
-        self.data["files"][path] = {"written": hashlib.sha256(written).hexdigest()}
+        e = {"written": hashlib.sha256(written).hexdigest()}
+        if orig_loc:
+            e["orig"] = orig_loc        # [bundle name, offset, size] of the untouched original in the game's bundle
+        self.data["files"][path] = e
 
     def forget(self, path: str) -> None:
         self.data["files"].pop(path, None)
@@ -711,11 +798,27 @@ def open_store(path: Path, writable: bool):
     raise ValueError("Cần đường dẫn tới Content.ggpk (bản standalone) hoặc Bundles2/_.index.bin (Steam/Epic)")
 
 
+OUR_PREFIX = "Folders/Poe2Tools_"     # our bundle: Bundles2/Folders/Poe2Tools_0|1.bundle.bin
+
+
+def build_index(raw: bytes, bundles: list, names: list[str], sizes: list[int], records: dict[int, tuple[int, int, int]]) -> bytes:
+    """New index bytes: bundle list `names`/`sizes`, file records at old positions `records` {rec_pos: (bundle, off, size)}."""
+    end_old = bundles[-1][1] + 4 if bundles else 4
+    head = bytearray(struct.pack("<i", len(names)))
+    for n, sz in zip(names, sizes):
+        e = n.encode("utf-8")
+        head += struct.pack("<i", len(e)) + e + struct.pack("<i", sz)
+    body = bytearray(raw[end_old:])
+    for pos, (bi, off, size) in records.items():
+        struct.pack_into("<iii", body, pos - end_old + 8, bi, off, size)
+    return bytes(head) + bytes(body)
+
+
 def run(game_path: str, *, minimap: bool, reveal: float, colormods: bool, mod_choices: dict[str, str | None],
-        group_colors: dict[str, str], atlasfog: bool, delirium: bool = False, dry_run: bool = False, restore_all: bool = False,
-        log: Callable[[str], None] = print) -> dict:
-    """Bring the game files to the wanted state. Each file always starts from its original, so turning a
-    patch off restores that file, and changing colors does not stack."""
+        group_colors: dict[str, str], atlasfog: bool, delirium: bool = False, dry_run: bool = False,
+        restore_all: bool = False, log: Callable[[str], None] = print) -> dict:
+    """Bring the game files to the wanted state. Each patched file is computed from its original (which stays
+    untouched in the game's bundle) and stored in our own bundle; a patch turned off points the file back."""
     if ooz is None:
         raise RuntimeError("Thiếu thư viện pyooz: chạy  pipx inject poe2-tools pyooz  rồi bật lại app")
     path = Path(game_path).expanduser()
@@ -741,6 +844,17 @@ def run(game_path: str, *, minimap: bool, reveal: float, colormods: bool, mod_ch
         bundles, files, dirs, path_bundle = parse_index(raw)
         if murmur64a(b"") not in dirs:
             raise RuntimeError("Phiên bản index không hỗ trợ.")
+        bnames = [b[0] for b in bundles]
+        bsizes = [b[2] for b in bundles]
+        ours = {i for i, n in enumerate(bnames) if n.startswith(OUR_PREFIX)}
+        cache: dict[int, Bundle] = {}
+
+        def read_at(bi: int, off: int, size: int) -> bytes:
+            if bi not in cache:
+                if len(cache) > 8:
+                    cache.clear()
+                cache[bi] = Bundle(store.read(bnames[bi] + ".bundle.bin"))
+            return cache[bi].read(off, size)
 
         # wanted transform per path (None = back to original)
         wanted: dict[str, Callable[[bytes], bytes | None] | None] = {}
@@ -770,97 +884,122 @@ def run(game_path: str, *, minimap: bool, reveal: float, colormods: bool, mod_ch
                 wanted[DELIRIUM_GUIDING] = make_delirium_transform(counter, fmt_only=True)
         for p in backup.patched():          # anything we patched before and is now off -> original
             wanted.setdefault(p, None)
+        by_hash = {murmur64a(p.lower().encode()): p for p in wanted}
+        stray = [h for h, r in files.items() if r[1] in ours and h not in by_hash]
+        if stray:                           # in our bundle but unknown to the manifest: keep as is
+            log(f"  ! {len(stray)} file trong bundle của tool không có trong backup – giữ nguyên")
 
-        # locate + compute new content, grouped by bundle
-        by_bundle: dict[int, list[str]] = {}
-        for p in wanted:
+        in_ours: dict[int, tuple[bytes, list | None]] = {}   # rec_pos -> (content, original location for manifest)
+        to_orig: dict[int, tuple[int, int, int]] = {}         # rec_pos -> original location
+        for h in stray:
+            r = files[h]
+            in_ours[r[0]] = (read_at(r[1], r[2], r[3]), None)
+        changed_any = False
+        manifest_new: dict[str, tuple[bytes, list, bytes] | None] = {}  # path -> (original, orig loc, written) | None
+        for p, tf in wanted.items():
             rec = files.get(murmur64a(p.lower().encode()))
             if rec is None:
-                if wanted[p] is not None:
+                if tf is not None:
                     miss(p, f"không còn file {p} trong game")
                 else:
                     log(f"  ! không có trong index: {p}")
                 continue
-            by_bundle.setdefault(rec[1], []).append(p)
-
-        new_raw = bytearray(raw)
-        writes: list[tuple[str, bytes]] = []
-        for bi, paths in by_bundle.items():
-            bname, size_pos, _ = bundles[bi]
-            rel = bname + ".bundle.bin"
-            b = None
-            changed: list[tuple[str, bytes]] = []
-            for p in paths:
-                rec_pos, _bi, off, size = files[murmur64a(p.lower().encode())]
-                if b is None:
-                    b = Bundle(store.read(rel))
-                current = b.read(off, size)
-                tf = wanted[p]
-                legacy = None
-                if tf is None:
-                    orig = backup.original_if_ours(p, current) or legacy
-                    if orig is None:
-                        if p in backup.data["files"]:
-                            log(f"  {p}: game đã update file này, bỏ backup cũ")
-                            if not dry_run:
-                                backup.forget(p)
-                        continue
-                    new, source = orig, orig
-                else:
-                    source = legacy if legacy is not None else backup.source_for(p, current)
-                    new = tf(source)
-                    if new is None:
-                        if p in names:
-                            miss(p, "không tìm thấy đoạn cần sửa trong file")
-                        new = source
-                if new == current:
-                    summary["unchanged"] += 1
+            rec_pos, bi, off, size = rec
+            current = read_at(bi, off, size)
+            if bi in ours:
+                o = backup.data["files"].get(p, {}).get("orig")
+                if not o or o[0] not in bnames:
+                    log(f"  ! {p}: không biết vị trí bản gốc – giữ nguyên trong bundle của tool")
+                    in_ours[rec_pos] = (current, None)
                     continue
-                if not dry_run:
-                    if tf is None:
-                        backup.forget(p)
-                    else:
-                        backup.record(p, source, new)
-                changed.append((p, new))
+                oloc = (bnames.index(o[0]), o[1], o[2])
+            else:
+                oloc = (bi, off, size)
+            orig = current if oloc == (bi, off, size) else read_at(*oloc)
+            # file patched by the old (pre-16/12) method: content in the game bundle is ours, real original in backup
+            legacy = backup.original_if_ours(p, orig) if bi not in ours else None
+            source = legacy if legacy is not None else orig
+            new = tf(source) if tf is not None else None
+            if tf is not None and new is None and p in names:
+                miss(p, "không tìm thấy đoạn cần sửa trong file")
+            final = new if new is not None else source
+            if final != orig:
+                in_ours[rec_pos] = (final, [bnames[oloc[0]], oloc[1], oloc[2]])
+                manifest_new[p] = (source, [bnames[oloc[0]], oloc[1], oloc[2]], final)
+            else:
+                to_orig[rec_pos] = oloc
+                manifest_new[p] = None
+            moved = (final != orig) != (bi in ours) or final != current
+            if moved:
+                changed_any = True
                 summary["changed"].append(p)
-                log(f"  {p}: {'khôi phục bản gốc' if tf is None else 'patch'} ({size} → {len(new)} bytes) [{rel}]")
-            if not changed:
-                continue
-            offsets = b.append([d for _p, d in changed])
-            for (p, d), off in zip(changed, offsets):
-                struct.pack_into("<ii", new_raw, files[murmur64a(p.lower().encode())][0] + 12, off, len(d))
-            struct.pack_into("<i", new_raw, size_pos, b.unc)
-            writes.append((rel, b.serialize()))
+                what = "khôi phục bản gốc" if final == orig else "patch"
+                log(f"  {p}: {what} ({len(orig)} → {len(final)} bytes)")
+            else:
+                summary["unchanged"] += 1
 
         summary["mod_blocks"] = counter.get("blocks", 0)
-        if delirium and not restore_all:
-            summary["delirium"] = counter.get("delirium", 0)
-            already = sum(1 for p in backup.patched() if p.startswith(DELIRIUM_DIR) or p == DELIRIUM_GUIDING)
-            log(f"Delirium: {summary['delirium']} object sương mù/tro được thay bằng object rỗng")
-            if not summary["delirium"] and not already:
-                miss(DELIRIUM_DIR, "không có object Delirium nào khớp (cấu trúc file có thể đã đổi)")
         if colormods and not restore_all:
             on = sum(1 for g in mod_choices.values() if g)
             log(f"Dòng mod được tô màu tìm thấy trong game: {summary['mod_blocks']} (đang bật {on} loại; "
                 "một stat có thể xuất hiện ở nhiều file, stat game không còn dùng sẽ không thấy)")
             if on and not summary["mod_blocks"]:
                 miss(STATDESC_DIR, "không tô được dòng mod nào (danh sách stat có thể đã đổi)")
+        if delirium and not restore_all:
+            summary["delirium"] = counter.get("delirium", 0)
+            log(f"Delirium: {summary['delirium']} object sương mù/tro được thay bằng object rỗng")
+            if not summary["delirium"]:
+                miss(DELIRIUM_DIR, "không có object Delirium nào khớp (cấu trúc file có thể đã đổi)")
         if summary["missed"]:
             log(f"⚠ {len(summary['missed'])} patch không khớp với file game hiện tại. Các patch khác vẫn "
                 + ("được áp dụng." if not dry_run else "áp dụng được."))
-        if not writes:
+        if not changed_any:
             log("Không có gì cần thay đổi.")
             return summary
         if dry_run:
             log(f"Dry run: sẽ đổi {len(summary['changed'])} file, không ghi gì.")
             return summary
-        index_bundle.replace_raw(raw, bytes(new_raw))
-        for rel, data in writes:            # bundles first, index last
-            log(f"Ghi {rel} ({len(data) / 1e6:.1f} MB)")
-            store.write(rel, data)
-        store.write("_.index.bin", index_bundle.serialize())
+
+        # our bundle: alternate between _0 and _1 so the live one is never overwritten before the index switches
+        slot = max(ours) if ours else None
+        old_name = bnames[slot] if slot is not None else ""
+        new_name = OUR_PREFIX + ("1" if old_name.endswith("_0") else "0")
+        records = dict((pos, loc) for pos, loc in to_orig.items())
+        names2, sizes2 = list(bnames), list(bsizes)
+        bundle_bytes = None
+        if in_ours:
+            if slot is None:
+                slot = len(names2)
+                names2.append(new_name)
+                sizes2.append(0)
+            names2[slot] = new_name
+            buf, pos = bytearray(), 0
+            for rp, (data, _o) in in_ours.items():
+                records[rp] = (slot, pos, len(data))
+                buf += data
+                pos += len(data)
+            sizes2[slot] = len(buf)
+            bundle_bytes = Bundle.from_raw(bytes(buf), index_bundle).serialize()
+        elif slot is not None and slot == len(names2) - 1:
+            names2.pop()                    # nothing patched any more: drop our bundle from the index
+            sizes2.pop()
+        new_raw = build_index(raw, bundles, names2, sizes2, records)
+        if len(new_raw) == len(raw):
+            index_bundle.replace_raw(raw, new_raw)
+        else:
+            index_bundle = Bundle.from_raw(new_raw, index_bundle)
+        if bundle_bytes is not None:        # our bundle first, index last
+            log(f"Ghi {new_name}.bundle.bin ({len(bundle_bytes) / 1e6:.2f} MB, {len(in_ours)} file)")
+            store.write(new_name + ".bundle.bin", bundle_bytes)
+        log("Ghi _.index.bin (giữ hash cũ)")
+        store.write("_.index.bin", index_bundle.serialize(), keep_hash=True)
+        for p, v in manifest_new.items():
+            if v is None:
+                backup.forget(p)
+            else:
+                backup.record(p, v[0], v[2], v[1])
         backup.save()
-        log(f"Xong. Backup bản gốc ở {backup.dir}")
+        log(f"Xong. Bundle gốc của game không bị sửa; backup bản gốc ở {backup.dir}")
         return summary
     finally:
         store.finish()
