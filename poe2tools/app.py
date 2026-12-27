@@ -4,6 +4,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import shutil
+import sys
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -12,7 +14,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 
 from . import config as cfgmod
-from . import flip
+from . import flip, ground
 from .db import DB
 from .gamelog import LogReader, candidates, filter_status, find_log
 from .prices import Prices, pick_league
@@ -118,6 +120,7 @@ async def lifespan(app: FastAPI):
     state["log"] = LogReader(state["db"])
     state["prices"] = Prices()
     state["flip"] = flip.FlipScanner()
+    state["ground"] = ground.GroundScanner()
     task = asyncio.create_task(log_loop())
     flip_task = asyncio.create_task(flip_auto_loop())
     league_task = asyncio.create_task(league_loop())
@@ -125,6 +128,7 @@ async def lifespan(app: FastAPI):
     task.cancel()
     flip_task.cancel()
     league_task.cancel()
+    state["ground"].close()
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None)
@@ -224,6 +228,35 @@ async def flip_scan():
     if wait > 0:
         raise HTTPException(429, f"poe.ninja chỉ làm mới mỗi 30 phút – chờ thêm {wait / 60:.0f} phút rồi quét lại")
     run_bg(f.scan(c.league, c.flip_types, int(c.flip_max_items), float(c.flip_min_volume)))
+    return {"ok": True}
+
+
+# ---------------- giá đồ rớt trên map (OCR + overlay) ----------------
+@app.get("/api/ground")
+async def ground_get(check: bool = False):
+    g = state["ground"]
+    out = {"running": g.running, "last": g.last, "command": shutil.which("poe2-scan") or str(Path(sys.executable).with_name("poe2-scan"))}
+    if check:
+        out["problems"] = await asyncio.to_thread(ground.problems)
+    return out
+
+
+@app.post("/api/ground/scan")
+async def ground_scan():
+    """Gọi từ lệnh poe2-scan (phím tắt) hoặc nút Quét thử."""
+    g, c = state["ground"], cfg()
+    if not c.league:
+        await check_league()            # vừa bật bằng phím tắt: league_loop có thể chưa chạy xong
+    _need_league()
+    if g.running:
+        return {"ok": True}
+    if not state.get("ground_ok"):
+        bad = await asyncio.to_thread(ground.problems)
+        if bad:
+            raise HTTPException(503, "; ".join(bad))
+        state["ground_ok"] = True
+    p: Prices = state["prices"]
+    run_bg(g.scan(c, p))
     return {"ok": True}
 
 

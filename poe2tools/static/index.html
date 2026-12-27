@@ -85,6 +85,7 @@
 <nav>
   <button data-s="prices" class="on">Giá</button>
   <button data-s="flip">Flip</button>
+  <button data-s="ground">Đồ rớt</button>
   <button data-s="farm">Phiên farm</button>
   <button data-s="glog">Map &amp; Trade</button>
   <button data-s="patch">Patch game</button>
@@ -126,6 +127,30 @@
         Công cụ không đặt lệnh hộ. Tỉ lệ gợi ý làm tròn theo giá thị trường; đặt lệch chút về phía có lợi thì lời hơn nhưng khớp chậm hơn.</p>
     </div>
     <div class="card"><table id="flTable"></table></div>
+  </section>
+
+  <section id="ground">
+    <div class="card" style="max-width:900px">
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+        <b style="font-size:16px">Giá đồ rớt, hòm đồ và tab rương</b><div style="flex:1"></div>
+        <button class="btn gold" id="grBtn" onclick="grScan()">Quét thử sau 3 giây</button>
+      </div>
+      <p class="muted" style="margin:6px 0 0">Bấm phím tắt trong game: app chụp màn hình 1 lần, đọc tên đồ rồi vẽ giá poe.ninja cạnh từng món. Không đọc bộ nhớ game, không bấm hộ.
+        Không có giá đồ rare. GGG không bảo đảm tool ngoài nào là được phép.</p>
+      <div id="grReady" style="margin-top:12px"></div>
+      <label>Phím tắt: COSMIC Settings → Keyboard → Custom shortcuts, thêm phím với lệnh</label>
+      <div style="display:flex;gap:6px"><input id="grCmd" readonly style="flex:1" onclick="this.select()"><button class="btn" onclick="navigator.clipboard.writeText($('grCmd').value)">Copy</button></div>
+      <div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:14px;align-items:center">
+        <label style="margin:0">Hiện giá <input id="grSec" type="number" min="1" max="60" step="1" style="width:60px" onchange="grSave()"> giây</label>
+        <label style="margin:0">Ẩn món dưới <input id="grMin" type="number" min="0" step="1" style="width:70px" onchange="grSave()"> ex</label>
+        <label style="margin:0">Tô đỏ từ <input id="grHot" type="number" min="0" step="0.5" style="width:70px" onchange="grSave()"> div</label>
+        <label style="margin:0">Cỡ chữ <input id="grFont" type="number" min="10" max="48" step="1" style="width:60px" onchange="grSave()"></label>
+        <label style="margin:0" title="Nhỏ hơn = quét nhanh hơn nhưng dễ đọc sót chữ">Độ nét OCR <input id="grScale" type="number" min="0.3" max="1" step="0.05" style="width:70px" onchange="grSave()"></label>
+        <label style="margin:0;display:flex;gap:6px;align-items:center;color:var(--text)" title="Nhận món bằng icon, tải ~10 MB icon ở lần quét đầu"><input type="checkbox" id="grPanels" onchange="grSave()"> Đang mở hòm đồ / rương (Currency, Expedition, Ritual, Essence, Fragment, Breach) / Favours của Ritual thì hiện giá từng ô</label>
+        <label style="margin:0;display:flex;gap:6px;align-items:center;color:var(--text)" title="Chỉ đọc được tên base nên đồ trắng cùng base cũng hiện"><input type="checkbox" id="grGuess" onchange="grSave()"> Đoán unique chưa identify ("?" + khoảng giá)</label>
+      </div>
+    </div>
+    <div class="card" style="max-width:900px"><b>Lần quét gần nhất</b> <span id="grState" class="muted"></span><table id="grTable" style="margin-top:8px"></table></div>
   </section>
 
   <section id="farm">
@@ -235,6 +260,7 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   b.classList.add("on"); $(b.dataset.s).classList.add("on");
   if (b.dataset.s === "prices") pLoad();
   if (b.dataset.s === "flip") flLoad();
+  if (b.dataset.s === "ground") grLoad(true);
   if (b.dataset.s === "farm") loadSessions();
   if (b.dataset.s === "glog") glLoad();
   if (b.dataset.s === "patch") loadPatch();
@@ -279,10 +305,10 @@ function pRender() {
   const spark = d => { if (!d?.length) return ""; const mx = Math.max(...d.map(Math.abs), 1);
     return `<span class="spark">${d.map(x => `<span style="height:${3 + Math.abs(x) / mx * 15}px;background:${x >= 0 ? "#6fbf73" : "#d9645b"}"></span>`).join("")}</span>`; };
   $("pTable").innerHTML = `<tr><th></th>${th("name", "Tên")}<th>Loại</th>${th("div", "Giá", "num")}${th("change", "7 ngày", "num")}<th></th>${th("volume", "KL/ngày", "num")}</tr>` +
-    list.slice(0, 1500).map(i => `<tr><td>${img(i.icon)}</td><td>${esc(i.name)}</td><td class="muted">${i.type}</td>
+    list.slice(0, 1500).map(i => `<tr><td>${img(i.icon)}</td><td>${esc(i.name)}${i.base ? ` <span class="muted">${esc(i.base)}${i.corrupted ? " · corrupted" : ""}</span>` : ""}</td><td class="muted">${i.type}</td>
       <td class="num"><b>${fmtD(i.div, P_UNIT)}</b></td>
       <td class="num ${i.change > 0 ? "pos" : i.change < 0 ? "neg" : ""}">${i.change != null ? (i.change > 0 ? "+" : "") + i.change.toFixed(1) + "%" : ""}</td>
-      <td>${spark(i.spark)}</td><td class="num muted">${i.volume.toFixed(1)} div</td></tr>`).join("");
+      <td>${spark(i.spark)}</td><td class="num muted">${i.listings != null ? i.listings + " listing" : i.volume.toFixed(1) + " div"}</td></tr>`).join("");
 }
 
 // ---------- currency exchange flip (beta) ----------
@@ -364,6 +390,34 @@ function flRender() {
     }).join("");
 }
 
+
+// ---------- giá đồ rớt trên map ----------
+let grPoll = null;
+async function grLoad(check) {
+  let g; try { g = await api("/api/ground" + (check ? "?check=1" : "")); } catch (e) { $("grState").innerHTML = `<span class="err">${esc(e.message)}</span>`; return; }
+  if (check) {
+    $("grSec").value = CFG.ground_seconds; $("grMin").value = CFG.ground_min_ex; $("grHot").value = CFG.ground_hot_div;
+    $("grFont").value = CFG.ground_font; $("grScale").value = CFG.ground_scale; $("grGuess").checked = CFG.ground_guess; $("grPanels").checked = CFG.ground_panels;
+    $("grCmd").value = g.command; $("grBtn").disabled = g.problems.length > 0;
+    $("grReady").innerHTML = g.problems.length
+      ? `<div class="err">${g.problems.map(esc).join("<br>")}</div><div class="muted" style="margin-top:6px">Cài phần còn thiếu theo mục "Đồ rớt" trong README rồi chạy lại poe2-tools.</div>`
+      : `<span class="pos">✓ Sẵn sàng</span>`;
+  }
+  if (!grPoll) grPoll = setInterval(() => { if ($("ground").classList.contains("on")) grLoad(); }, 2000);
+  const l = g.last;
+  $("grState").innerHTML = g.running ? "đang quét…" : l.error ? `<span class="err">${esc(l.error)}</span>`
+    : l.at ? `${when(l.at)} · ${l.took.toFixed(1)} giây · ${esc(l.title)} · ${l.found.length} món có giá` : "chưa quét";
+  $("grTable").innerHTML = (l.found || []).map(f => `<tr><td>${esc(f.name)}</td><td class="num ${f.hot ? "neg" : ""}"><b>${esc(f.text)}</b></td></tr>`).join("");
+}
+async function grSave() {
+  const n = (id, d) => { const v = parseFloat($(id).value); return isNaN(v) ? d : v; };
+  CFG = await post("/api/config", { ground_seconds: Math.max(1, n("grSec", 6)), ground_min_ex: n("grMin", 1), ground_hot_div: n("grHot", 1),
+    ground_panels: $("grPanels").checked, ground_font: Math.max(10, Math.round(n("grFont", 18))), ground_scale: Math.min(1, Math.max(0.3, n("grScale", 0.75))), ground_guess: $("grGuess").checked });
+}
+function grScan() {
+  $("grBtn").disabled = true; $("grState").textContent = "quét sau 3 giây – chuyển sang game đi…";
+  setTimeout(async () => { try { await post("/api/ground/scan"); } catch (e) { alert(e.message); } $("grBtn").disabled = false; }, 3000);
+}
 
 // ---------- farm sessions ----------
 let SESS = [];

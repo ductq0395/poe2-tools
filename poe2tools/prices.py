@@ -6,10 +6,14 @@ Checked 22/11/2026:
   lines:[{id, primaryValue (divine), volumePrimaryValue, sparkline:{totalChange, data}}], items:[{id, name, image, detailsId}]}
   Types with data: Currency, Fragments, Essences, Runes, SoulCores, Expedition, Delirium, Abyss, Breach, Idols,
   Ritual, UncutGems, LineageSupportGems (Omens empty).
-- /poe2/api/economy/stash/... (uniques, gems…) -> 404 for PoE2.
+- /poe2/api/economy/stash/... (uniques, gems…) -> 404 for PoE2 (đến 11/12; từ 1.0 đã có, xem dưới).
 
 11/12/2026 (trước 1.0): league cũ chuyển sang oldEconomyLeagues; core.primary của Standard là "chaos"
 (secondary "divine") – không được giả định primary = divine nữa, mọi giá đi qua primary_to_div().
+
+23/12/2026: /poe2/api/economy/stash/current/item/overview?league=X&type=Unique… đã có dữ liệu:
+lines:[{name, baseType, primaryValue, listingCount, corrupted, icon, sparkLine}] (không có volume, icon là URL đầy đủ).
+Tài liệu: https://poe.ninja/docs/api
 """
 from __future__ import annotations
 
@@ -23,7 +27,9 @@ from .config import USER_AGENT
 NINJA = "https://poe.ninja/poe2/api"
 POECDN = "https://web.poecdn.com"
 TYPES = ["Currency", "Fragments", "Essences", "Runes", "SoulCores", "Expedition", "Delirium", "Abyss", "Breach",
-         "Idols", "Ritual", "UncutGems", "LineageSupportGems", "Omens"]
+         "Idols", "Ritual", "UncutGems", "LineageSupportGems", "Omens", "Verisium", "Forgemarks"]
+UNIQUE_TYPES = ["UniqueWeapons", "UniqueArmours", "UniqueAccessories", "UniqueFlasks", "UniqueCharms", "UniqueJewels",
+                "UniqueSanctumRelics", "UniqueTablets"]
 
 
 def is_challenge(l: dict) -> bool:
@@ -59,7 +65,7 @@ class Prices:
     def __init__(self):
         self.league = ""
         self.loaded_at = 0.0
-        self.items: list[dict] = []           # {name, type, div, volume, change, spark, icon, id, detailsId}
+        self.items: list[dict] = []           # {name, type, div, volume, change, spark, icon, id, detailsId}; unique thêm base, corrupted, listings
         self.div: dict[str, float] = {}        # name -> divine
         self.rates: dict[str, float] = {}      # "exalted"/"chaos" per divine
         self.errors: list[str] = []
@@ -85,9 +91,10 @@ class Prices:
             items, div, rates, errors = [], {}, {}, []
             div_in_primary = None      # giá Divine Orb theo primary, lấy từ overview Currency (TYPES[0])
             async with httpx.AsyncClient(headers={"User-Agent": USER_AGENT}, timeout=30) as c:
-                for t in TYPES:
+                for t in TYPES + UNIQUE_TYPES:
+                    path = "stash/current/item" if t in UNIQUE_TYPES else "exchange/current"
                     try:
-                        r = await c.get(f"{NINJA}/economy/exchange/current/overview", params={"league": league, "type": t})
+                        r = await c.get(f"{NINJA}/economy/{path}/overview", params={"league": league, "type": t})
                         if r.status_code != 200:
                             errors.append(f"{t}: HTTP {r.status_code}")
                             continue
@@ -108,7 +115,18 @@ class Prices:
                     if not k:
                         errors.append(f"{t}: không đổi được '{prim}' ra divine")
                         continue
-                    meta = {i["id"]: i for i in data.get("items", [])}
+                    if t in UNIQUE_TYPES:
+                        for ln in data["lines"]:
+                            v = float(ln.get("primaryValue") or 0) * k
+                            sp = ln.get("sparkLine") or {}
+                            items.append({"id": ln.get("itemId"), "detailsId": ln.get("detailsId"), "name": ln["name"],
+                                          "base": ln.get("baseType") or "", "corrupted": bool(ln.get("corrupted")),
+                                          "listings": ln.get("listingCount"), "type": t, "div": v, "volume": 0.0,
+                                          "change": sp.get("totalChange"), "spark": sp.get("data") or [],
+                                          "icon": ln.get("icon") or ""})
+                            div.setdefault(ln["name"], v)
+                        continue
+                    meta = {i["id"]: i for i in (core.get("items") or []) + (data.get("items") or [])}
                     for ln in data.get("lines", []):
                         m = meta.get(ln.get("id"))
                         if not m:
@@ -118,7 +136,8 @@ class Prices:
                         items.append({"id": m["id"], "detailsId": m.get("detailsId"), "name": m["name"], "type": t,
                                       "div": v, "volume": float(ln.get("volumePrimaryValue") or 0) * k,
                                       "change": sp.get("totalChange"), "spark": sp.get("data") or [],
-                                      "icon": POECDN + m["image"] if m.get("image") else ""})
+                                      "icon": m["image"] if (m.get("image") or "").startswith("http") else
+                                      POECDN + m["image"] if m.get("image") else ""})
                         div.setdefault(m["name"], v)
             div["Divine Orb"] = 1.0
             for key, name in (("exalted", "Exalted Orb"), ("chaos", "Chaos Orb")):
