@@ -84,10 +84,10 @@ pkill -f poe2-tools; poe2-tools
 
 - COSMIC Settings → Keyboard → Custom shortcuts: thêm phím với lệnh `~/.local/bin/poe2-scan` (ghi đường dẫn đầy đủ, tab Đồ rớt có nút Copy). Server chưa chạy thì lệnh này tự bật nền.
 - Chỉnh thời gian hiện, giá tối thiểu, mức tô đỏ, cỡ chữ, độ nét OCR trong tab **Đồ rớt**.
-- **Hòm đồ và tab rương Currency, Expedition, Ritual, Essence, Fragment, Breach**: đang mở thì cùng phím đó hiện giá từng ô (đã nhân số lượng) và tổng. Nhận món bằng icon (tải ~10 MB lần đầu, lưu ở `~/.config/poe2-tools/icons/`), số lượng bằng OCR; Greater/Perfect phân biệt theo dấu II/III.
+- **Hòm đồ và tab rương Currency, Expedition, Ritual, Essence, Fragment, Breach, Socketables, Delirium, Abyss**: đang mở thì cùng phím đó hiện giá từng ô (đã nhân số lượng) và tổng. Nhận món bằng icon (tải ~10 MB lần đầu, lưu ở `~/.config/poe2-tools/icons/`), số lượng bằng OCR; Greater/Perfect phân biệt theo dấu II/III.
   - Unique trong hòm đồ và Favours lấy giá bản thường (Runeforged/Runemastered icon y hệt, đắt hơn), không xét roll. Không có giá: đồ rare, waystone, tablet, uncut gem (icon không cho biết level). Món chưa phân biệt được (Thaumaturgic Flux các level, vài essence gần cùng màu) hiện `?` và không cộng vào tổng.
   - **Cửa sổ Favours (Ritual trong map)**: giá từng omen/unique và món đắt nhất. Tìm cửa sổ bằng chữ "Favours" nên cần game tiếng Anh.
-  - Rê chuột lên ô nào thì tooltip che ô đó. Các tab khác (rune, delirium, abyss, tab thường, quad…) chưa hỗ trợ: chỉ hiện giá hòm đồ.
+  - Rê chuột lên ô nào thì tooltip che ô đó. Các tab khác (tab thường, quad…) chưa hỗ trợ: chỉ hiện giá hòm đồ.
   - Đổi độ phân giải hoặc nhận sai vị trí ô trong tab: xoá `icons/layout.json` để dò lại.
 - Unique chưa identify chỉ có tên base → `?` + khoảng giá; đồ trắng cùng base cũng hiện như vậy. Không có giá đồ rare.
 - Chụp bằng `grim` (COSMIC cần ≥ 1.5), dự phòng `cosmic-screenshot`. Nhiều màn hình chưa hỗ trợ.

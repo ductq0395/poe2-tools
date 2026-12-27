@@ -27,6 +27,22 @@ function launch
     sleep 60     # chờ launcher khởi động và mở log mới
 end
 
+function check_total
+    # số thư mục của lần "so file" đầy đủ gần nhất trong Client.txt (11/12: 6322); không có thì 6322
+    set full (path dirname "$LOG")/Client.txt
+    set n (awk '/Started patching/{n=0} /Got file list/{n++} /Finished checking files/{if(n>=1000) last=n} END{print last+0}' "$full" 2>/dev/null)
+    test -n "$n"; and test "$n" -gt 0; and echo $n; or echo 6322
+end
+
+function fmt_min
+    set m (math -s0 $argv[1] / 60)
+    if test $m -ge 60
+        echo (math -s0 $m / 60)"h"(math -s0 $m % 60)"m"
+    else
+        echo $m"m"
+    end
+end
+
 function poe_running
     pgrep -f -i 'PathOfExile.*\.exe' >/dev/null
 end
@@ -42,11 +58,14 @@ function poe_io
     echo $total
 end
 
+set TOTAL (check_total)
+set chk_t0 0; set chk_n0 0      # mốc để tính tốc độ so file
+set dl_t0 0; set dl_io0 0       # mốc để tính tốc độ ghi khi tải
 set restarts 0
 set down 0
 set last_io -1
 set last_change (date +%s)
-echo (stamp) "Bắt đầu canh. Log: $LOG"
+echo (stamp) "Bắt đầu canh. Log: $LOG · lần so file đầy đủ gần nhất: $TOTAL thư mục"
 while true
     # LatestClient.txt mở mới mỗi lần client chạy nên grep cả file
     if test -f "$LOG"; and grep -q -E -- $DONE_RE "$LOG"
@@ -86,12 +105,38 @@ while true
             sleep 5
         end
         launch
+        set chk_t0 0; set dl_t0 0
         set down 0
         set last_io -1
         set last_change (date +%s)
     else if test $down -eq 0
-        set last (tail -n 1 "$LOG" 2>/dev/null | string sub -s 21 -l 110)
-        echo -ne "\r"(stamp)" ok · IO "(math -s1 $last_io / 1073741824)" GB · $last"(string repeat -n 10 ' ')
+        set now (date +%s)
+        if grep -q "Finished checking files" "$LOG" 2>/dev/null
+            # đang tải: log im, đo tốc độ ghi ổ
+            if test $dl_t0 -eq 0; set dl_t0 $now; set dl_io0 $last_io; end
+            set el (math $now - $dl_t0)
+            set rate 0
+            test $el -gt 0; and set rate (math -s1 "($last_io - $dl_io0) / $el / 1048576")
+            set n403 (tail -n 200 "$LOG" | string match -c -- '*HTTP 403*')
+            set line "ĐANG TẢI · ghi ổ ~$rate MB/s (TB từ lúc so xong) · I/O "(math -s1 $last_io / 1073741824)" GB"
+            test $n403 -gt 0; and set line "$line · 403 gần đây: $n403/200 dòng"
+        else if grep -q "Started patching" "$LOG" 2>/dev/null
+            set n (grep -c "Got file list" "$LOG")
+            if test $chk_t0 -eq 0; or test $n -lt $chk_n0
+                set chk_t0 $now; set chk_n0 $n
+            end
+            set pct (math -s0 "min(99, $n * 100 / $TOTAL)")
+            set el (math $now - $chk_t0)
+            set eta "?"
+            if test $el -ge 20; and test $n -gt $chk_n0
+                set eta "~"(fmt_min (math "max(0, ($TOTAL - $n) * $el / ($n - $chk_n0))"))
+            end
+            set q (grep -c "Queue file to download" "$LOG")
+            set line "SO FILE (Checking resources) $n/$TOTAL thư mục ≈ $pct% · còn $eta · cần tải $q file"
+        else
+            set line (tail -n 1 "$LOG" 2>/dev/null | string sub -s 21 -l 110)
+        end
+        echo -ne "\r"(stamp)" ok · $line"(string repeat -n 12 ' ')
     end
     sleep $CHECK
 end

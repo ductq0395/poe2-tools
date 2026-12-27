@@ -44,6 +44,9 @@ TABS = {
     "Tab Essence": ("essence", ("Essences",)),
     "Tab Fragment": ("fragment", ("Fragments",)),
     "Tab Breach": ("breach", ("Breach",)),
+    "Tab Socketables": ("socket", ("Runes", "SoulCores", "Idols")),
+    "Tab Delirium": ("delirium", ("Delirium",)),
+    "Tab Abyss": ("abyss", ("Abyss",)),
 }
 SLOT_BG = (22, 8, 8)            # nền ô (BGR)
 
@@ -139,6 +142,20 @@ class IconBook:
         v = ((x - mu) * np.sqrt(w)).reshape(len(x), -1)
         return v / (np.linalg.norm(v, axis=1, keepdims=True) + 1e-3 * v.shape[1] ** .5)
 
+    def rough(self, image, boxes, only=None):
+        """Như match() nhưng chỉ so ở cỡ COARSE, nhanh hơn ~20 lần: [(điểm, chỉ số icon hợp nhất)]."""
+        import cv2
+        import numpy as np
+        if not boxes:
+            return []
+        ids = np.array(only if only is not None else range(len(self.items)))
+        soft, k = cv2.blur(image, (3, 3)), 1 / COARSE
+        x = np.array([cv2.warpAffine(soft, np.float32([[c * k, 0, x + c * k / 2 - .5], [0, c * k, y + c * k / 2 - .5]]),
+                                     (COARSE, COARSE), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                                     borderMode=cv2.BORDER_REPLICATE) for x, y, c in boxes], np.float32)
+        q = self._norm(x, self.mask[COARSE]) @ self.vec[COARSE][ids].T
+        return [(float(v.max()), int(ids[v.argmax()])) for v in q]
+
     def match(self, image, boxes, only=None):
         """boxes: [(x, y, cạnh)] góc trên trái, số thực. Trả [(điểm, [chỉ số icon có thể là món này])]."""
         import cv2
@@ -169,16 +186,21 @@ class IconBook:
             y = np.array([crop(bx + i, by + j, c, FINE) for i, j in near], np.float32)
             r = self._norm(y, self.mask[FINE]) @ self.vec[FINE][cand].T
             best = float(r.max())
-            y, r = y[int(r.max(1).argmax())][None], r.max(0)
+            at, r = near[int(r.max(1).argmax())], r.max(0)
             close = cand[r > best - .08]
             if len(close) > 1:
-                close = self._decide(y[0], close)
+                # so màu cần khớp chính xác, mà hình trong các icon cùng họ đặt lệch nhau → canh riêng từng ứng viên
+                step = [i * .75 for i in range(-4, 5)]
+                ys = np.array([crop(bx + at[0] + i, by + at[1] + j, c, FINE) for i in step for j in step], np.float32)
+                fit = self._norm(ys, self.mask[FINE]) @ self.vec[FINE][close].T
+                close = self._decide(ys[fit.argmax(0)], close)
             out.append((best, [int(n) for n in close]))
         return out
 
-    def _decide(self, y, close):
+    def _decide(self, ys, close):
         """Icon cùng khuôn: essence chỉ khác màu, Reliquary Key chỉ khác huy hiệu góc dưới phải. NCC bỏ qua màu trung
-        bình nên ở đây so thẳng điểm ảnh, chỉ cho phép lệch độ sáng chung, và chú trọng chỗ các ứng viên khác nhau."""
+        bình nên ở đây so thẳng điểm ảnh, chỉ cho phép lệch độ sáng chung, và chú trọng chỗ các ứng viên khác nhau.
+        ys: ảnh ô đã canh riêng cho từng ứng viên."""
         import numpy as np
         # góc dưới phải chỉ dùng được khi không ứng viên nào có dấu bậc II/III
         m = self.mask[FINE] if any(len(self.items[n]) > 1 for n in close) else self.corner
@@ -188,7 +210,7 @@ class IconBook:
             return close
         w = (w / w.sum())[..., None]
         err = []
-        for one in t:
+        for one, y in zip(t, ys):
             ty, tt = (w * one).sum() / 3, (w * y).sum() / 3
             gain = float((w * (one - ty) * (y - tt)).sum() / max((w * (one - ty) ** 2).sum(), 1e-6))
             gain = min(1.35, max(.65, gain))
@@ -199,10 +221,9 @@ class IconBook:
         keep = err[order] < err[order[0]] * RIVAL + SLACK
         return close[order][keep]
 
-    def peaks(self, gray, only, cell, need=.72, px=36):
-        """Tìm icon ở bất kỳ đâu trong ảnh xám. Trả [(điểm, x, y, chỉ số)] – góc trên trái của ô, đã bỏ trùng."""
+    def _scan_gray(self, gray, only, cell, px, use):
+        """Chạy use(bản đồ khớp, icon, đổi toạ độ) cho từng icon, song song. So dải giữa icon trên ảnh xám thu nhỏ."""
         import cv2
-        import numpy as np
         f = min(1.0, px / cell)                 # thu nhỏ để ô còn ~px pixel
         small = cv2.resize(gray, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
         s = cell * f
@@ -211,19 +232,39 @@ class IconBook:
         def one(n):
             t = cv2.cvtColor(cv2.resize(self.full[n], (round(s), round(s)), interpolation=cv2.INTER_AREA),
                              cv2.COLOR_BGR2GRAY)[y0:y1, x0:x1]
-            r = cv2.matchTemplate(small, t, cv2.TM_CCOEFF_NORMED)
-            return [(float(r[y, x]), (x - x0) / f, (y - y0) / f, n)
-                    for y, x in zip(*np.where((r > need) & (r >= cv2.dilate(r, np.ones((9, 9))))))]
+            return use(cv2.matchTemplate(small, t, cv2.TM_CCOEFF_NORMED), n, lambda x, y: ((x - x0) / f, (y - y0) / f))
         with ThreadPoolExecutor(os.cpu_count() or 4) as pool:
-            hits = [h for found in pool.map(one, only) for h in found]
-        hits.sort(reverse=True)
-        out = []
+            return list(pool.map(one, only))
+
+    def tops(self, gray, only, cell, px) -> list[float]:
+        """Điểm khớp cao nhất của từng icon."""
+        return self._scan_gray(gray, only, cell, px, lambda r, n, at: float(r.max()))
+
+    def peaks(self, gray, only, cell, need=.72, px=36, apart=None):
+        """Tìm icon ở bất kỳ đâu trong ảnh xám. Trả [(điểm, x, y, chỉ số)] – góc trên trái của ô, đã bỏ trùng.
+        apart: hai kết quả cách nhau ít hơn chừng này px thì coi là trùng (mặc định nửa ô)."""
+        import cv2
+        import numpy as np
+        around = np.ones((9, 9), np.uint8)
+
+        def use(r, n, at):
+            ys, xs = np.nonzero((r > need) & (r >= cv2.dilate(r, around)))
+            v = r[ys, xs]
+            return [(float(v[i]), *at(int(xs[i]), int(ys[i])), n) for i in np.argsort(-v)[:80]]
+        hits = sorted((h for found in self._scan_gray(gray, only, cell, px, use) for h in found), reverse=True)
+        out, gap = [], apart or cell * .5
+        grid = defaultdict(list)                # ô vuông cạnh gap → chỉ cần so với 9 ô lân cận
         for h in hits:
-            if all(abs(h[1] - o[1]) > cell * .5 or abs(h[2] - o[2]) > cell * .5 for o in out):
-                out.append(h)
+            i, j = int(h[1] // gap), int(h[2] // gap)
+            if any(abs(h[1] - o[1]) <= gap and abs(h[2] - o[2]) <= gap
+                   for a in (-1, 0, 1) for b in (-1, 0, 1) for o in grid.get((i + a, j + b), ())):
+                continue
+            grid[i, j].append(h)
+            out.append(h)
         return out
 
 
+# ---------------- unique ----------------
 def icon_cells(url: str) -> tuple[int, int] | None:
     """Số ô (ngang, dọc) món chiếm trong hòm, ghi trong link poecdn: /gen/image/<base64 JSON>/…"""
     try:
@@ -521,59 +562,86 @@ def find_favours(image, ocr) -> list | None:
     return None
 
 
-def find_tab(gray, book: IconBook, learn: bool) -> tuple[str, list[tuple]]:
-    """(tên tab đang mở, các ô có icon), ("", []) nếu không nhận ra tab nào trong TABS.
-    learn=False: chỉ thử các tab đã biết tỉ lệ (nhanh); True: dò tỉ lệ cho tab chưa biết."""
+def find_tab(image, gray, book: IconBook, learn: bool) -> tuple[str, list[tuple], tuple | None]:
+    """(tên tab đang mở, các ô có icon, tỉ lệ mới dò để ghi nhớ), ("", [], None) nếu không nhận ra tab nào trong TABS.
+    Dò nhanh bằng ảnh xám, rồi ứng viên nào cũng phải qua đối chiếu màu cả ô (settle) mới được chọn.
+    learn=False: chỉ nhận các tab đã biết tỉ lệ (nhanh); True: chỉ dò các tab CHƯA biết tỉ lệ."""
+    import numpy as np
     H, W = gray.shape
     oy = round(.08 * H)
     area = gray[oy:round(.86 * H), :round(.66 * H)]
     base = CELL * H
     known = _layout()
+    keys = {t: f"{TABS[t][0]} {W}x{H}" for t in TABS if book.tabs[t]}
 
-    def look(tab, k, px=36, need=.72, few=False):
+    def strength(tab, k, px, most):
         only = book.tabs[tab]
-        if few and len(only) > 24:          # dò thô: lấy đều 24 icon; currency ưu tiên loại hay có
+        if len(only) > most:                # lấy đều; currency ưu tiên loại hay có
             common = [n for n in only if re.sub("^(Greater|Perfect) ", "", book.items[n][0]["name"]) in COMMON]
-            only = common or only[::-(-len(only) // 24)]
+            only = common or only[::-(-len(only) // most)]
+        return sum(max(0.0, v - .6) for v in book.tops(area, only, base * k, px))     # nhiều khớp yếu không thắng được ít khớp chắc
+
+    def settle(tab, k, most):
+        """[(điểm màu, ô, thuộc tab?)], mỗi chỗ 1 ô. Icon cùng họ khớp lệch nhau vài px → thử tối đa 3 vị trí mỗi chỗ."""
+        c = base * k
+        places, near = [], defaultdict(list)
+        for h in book.peaks(area, book.tabs[tab], c, .55 if most > 100 else .68, apart=2.5):
+            i, j = int(h[1] // c), int(h[2] // c)
+            p = next((p for a in (-1, 0, 1) for b in (-1, 0, 1) for p in near.get((i + a, j + b), ())
+                      if abs(p[0][0] - h[1]) < c / 2 and abs(p[0][1] - h[2]) < c / 2), None)
+            if p is None and len(places) < most:
+                p = []
+                places.append(p)
+                near[i, j].append(p)
+            if p is not None and len(p) < 3:
+                p.append((h[1], h[2]))
+        flat = [(n, (x, oy + y, c)) for n, p in enumerate(places) for x, y in p]
         best = {}
-        for h in book.peaks(area, only, base * k, need, px):
-            if h[0] > best.get(h[3], (0,))[0]:
-                best[h[3]] = h
-        return best
+        mine = set(book.tabs[tab])
+        for (n, box), (score, i) in zip(flat, book.rough(image, [b for _, b in flat])):
+            if score > best.get(n, (MIN_SCORE - .1,))[0]:
+                best[n] = (score, box, i in mine)
+        return list(best.values())
 
-    def strength(best):
-        return sum(max(0.0, h[0] - .6) for h in best.values())      # nhiều khớp yếu không thắng được ít khớp chắc
+    def good(found):
+        """Số ô khớp chắc và đúng nhóm; 0 nếu phần lớn icon trong khung thuộc nhóm khác (tab chưa hỗ trợ)."""
+        firm = [f for f in found if f[0] > .76]
+        mine = sum(f[2] for f in firm)
+        return mine if mine >= len(firm) * .6 else 0
 
-    def firm(best):
-        return sum(h[0] > .8 for h in best.values())
+    if not learn:                           # 1. tab đã biết tỉ lệ
+        first = sorted((t for t in keys if keys[t] in known), key=lambda t: -strength(t, known[keys[t]], 30, 40))[:3]
+        n, tab = max(((good(settle(t, known[keys[t]], 30)), t) for t in first), default=(0, ""))
+        if n < 2:
+            return "", [], None
+        return tab, [f[1] for f in settle(tab, known[keys[tab]], 600)], None
+    # 2. (chỉ gọi khi bước 1 không ra gì) dò tỉ lệ cho các tab chưa biết: lấy tỉ lệ hợp nhất của mỗi tab, rồi so các tab bằng đối chiếu màu
+    grid = [round(.7 + .05 * i, 2) for i in range(10)]
+    rank = []
+    for t in keys:
+        if keys[t] not in known:
+            rank.append(max((strength(t, k, 24, 24), k, t) for k in grid))
+    n, k, tab = 0, 0.0, ""
+    for _, k1, t in sorted(rank, reverse=True)[:4]:
+        got = good(settle(t, k1, 30))
+        if got > n:
+            n, k, tab = got, k1, t
+    if n < 4:
+        return "", [], None                       # rương không mở, tab khác, hoặc quá ít món để chắc tỉ lệ
+    # tinh chỉnh tỉ lệ bằng điểm màu của các ô chắc nhất (giữ nguyên tâm ô)
+    sample = [f[1] for f in sorted(settle(tab, k, 30), reverse=True)[:10]]
 
-    def boxes(tab, k):
-        return [(h[1], oy + h[2], base * k) for h in book.peaks(area, book.tabs[tab], base * k, .55)]     # khớp yếu cũng lấy, read() kiểm lại
-    # 1. tab đã biết tỉ lệ (chưa biết thì thử cỡ ô thường), chọn tab khớp nhiều icon nhất
-    keys = {t: f"{TABS[t][0]} {W}x{H}" for t in TABS}
-    scores = {t: look(t, known.get(keys[t], 1.0)) for t in TABS if book.tabs[t]}
-    if not scores:
-        return "", []
-    tab = max(scores, key=lambda t: strength(scores[t]))
-    k = known.get(keys[tab])
-    if k and firm(scores[tab]) >= 2:
-        return tab, boxes(tab, k)
-    if not learn:
-        return "", []
-    # 2. chưa biết: dò thô mọi tỉ lệ rồi tinh (đã khớp nhiều icon thì chỉ cần dò đúng tab đó)
-    grid = [round(.6 + .05 * i, 2) for i in range(17)]
-    unknown = [tab] if firm(scores[tab]) >= 4 and not k else [t for t in scores if keys[t] not in known]
-    found = {(t, f): look(t, f, 24, .66, few=True) for t in unknown for f in grid}
-    if not found:
-        return "", []
-    tab, k = max(found, key=lambda q: strength(found[q]))
-    if len(found[tab, k]) < 4:
-        return "", []                   # rương không mở, hoặc tab khác
-    k = max([k + .01 * d for d in range(-5, 6)], key=lambda f: strength(look(tab, f, 44, .6, few=True)))
-    if firm(look(tab, k)) < 4:
-        return "", []                       # không chắc thì đừng nhớ tỉ lệ sai
-    _remember(keys[tab], round(k, 3))
-    return tab, boxes(tab, k)
+    def fit(f):
+        c = base * f
+        return float(np.mean([m[0] for m in book.rough(image, [(x + (o - c) / 2, y + (o - c) / 2, c) for x, y, o in sample],
+                                                       book.tabs[tab])]))
+    k = max([k + .01 * d for d in range(-5, 6)], key=fit)
+    # rough() dễ bị nền map mờ đánh lừa → kiểm lại bằng match() trước khi quét cả khung
+    sure = [m for m in book.match(image, [(x + (o - base * k) / 2, y + (o - base * k) / 2, base * k) for x, y, o in sample])
+            if m[0] > .8 and set(m[1]) & set(book.tabs[tab])]
+    if len(sure) < 4:
+        return "", [], None
+    return tab, [f[1] for f in settle(tab, k, 600)], (keys[tab], round(k, 3))
 
 
 def _name(group: list[dict], strokes: int) -> dict | None:
@@ -610,7 +678,7 @@ def read(image, boxes, book: IconBook, ocr, only=None, strict=.8) -> list[dict]:
     """Món xếp chồng trong từng ô. only = các icon của tab rương đang mở."""
     got = [(b, ids, score) for b, (score, ids) in zip(boxes, book.match(image, boxes)) if score >= MIN_SCORE]
     if only is not None:
-        # so với MỌI món, không chỉ món của tab: tab lạ (rune, delirium…) thì icon thuộc nhóm khác → không hiện gì
+        # so với MỌI món, không chỉ món của tab: tab lạ (tab chưa hỗ trợ) thì icon thuộc nhóm khác → không hiện gì
         mine = [g for g in got if set(g[1]) & set(only)]
         firm = [g for g in got if g[2] > strict]
         if len([g for g in firm if set(g[1]) & set(only)]) < len(firm) * .6:
@@ -652,8 +720,10 @@ def scan(image, book: IconBook, uniques: "UniqueBook", ocr) -> list[tuple[str, l
         out.append(("Hòm đồ", inv))         # rương mở thì hòm đồ luôn mở theo
 
     def tab(learn):
-        name, boxes = find_tab(gray, book, learn)
+        name, boxes, scale = find_tab(image, gray, book, learn)
         got = read(image, boxes, book, ocr, book.tabs[name]) if name else []
+        if scale and sum(i["count"] is not None for i in got) >= 3:
+            _remember(*scale)               # chỉ nhớ khi chắc chắn, nhớ sai là hỏng mọi lần quét sau
         return [(name, got)] if any(i["count"] for i in got) else []    # không đọc được số nào = khớp nhầm
     known = tab(False) if out else []
     if known:
