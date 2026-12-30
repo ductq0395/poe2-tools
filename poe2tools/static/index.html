@@ -213,6 +213,7 @@
     <div class="card">
       <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap"><b>Màu nhóm</b><span id="ptColors" style="display:flex;gap:14px;flex-wrap:wrap"></span>
         <button class="btn" onclick="resetPatchColors()">Mặc định</button>
+        <button class="btn" onclick="clearModChoices()" title="Đặt mọi dòng mod về &quot;— không tô —&quot; (màu nhóm giữ nguyên)">Bỏ tô tất cả</button>
         <input id="ptFind" placeholder="🔍 lọc dòng mod…" oninput="renderPatchLines()" style="width:220px"></div>
       <table id="ptLines" style="margin-top:10px"></table>
       <p class="muted" style="font-size:12px">Danh sách dòng mod waystone lấy từ PoeRedux (sinh từ file game PoE2 ngày 18/11/2026). Đổi màu/nhóm xong phải bấm <b>Áp dụng</b> lại (game đang tắt).</p>
@@ -547,6 +548,10 @@ async function savePatch(extra = {}) {
 function setModChoice(key, g) { savePatch({ mod_choices: { ...Object.fromEntries(PT.lines.map(l => [l.key, PT.choices[l.key] || ""])), [key]: g } }); }
 function setGroupColor(g, hex) { savePatch({ group_colors: { ...PT.colors, [g]: hex } }); }
 function resetPatchColors() { savePatch({ group_colors: {}, mod_choices: {} }); }
+function clearModChoices() {
+  if (!PT || !confirm("Bỏ tô màu tất cả dòng mod?")) return;
+  savePatch({ mod_choices: Object.fromEntries(PT.lines.map(l => [l.key, ""])) });
+}
 async function runPatch(mode) {
   const last = PT && PT.job && PT.job.result;
   if (mode === "apply" && !(last && last.dry_run && !(last.missed || []).length)
