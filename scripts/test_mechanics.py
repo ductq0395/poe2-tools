@@ -1,0 +1,78 @@
+"""Kiểm offline: bộ giải lộ trình Sekhemas, khung sổ lệnh Currency Exchange, luật mod nguy hiểm của radar."""
+import math
+import sys, pathlib; sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+from poe2tools import mechanics as m
+td = m.trial_data(); print(len(td["rooms"]), "rooms", len(td["aff"]), "afflictions")
+R = lambda l, i, t, rw, af="": {"id": (l, i), "type_id": t, "reward_id": rw, "affliction": af, "center": (0, 0), "rect": (100*l, 100*i, 50, 50)}
+rooms = [R(0,0,"Caverns_Explore_01",""), R(1,0,"Caverns_Gauntlet_01","TreasureKeyGold"), R(1,1,"Caverns_Explore_02","TreasureWaterMinor"),
+         R(2,0,"Caverns_Arena_01","", list(td["aff"].values())[0]), R(2,1,"Caverns_Ritual_01","TreasureChestSilver"), R(3,0,"Caverns_Boss_01","")]
+for r in rooms: r["type"], r["reward"] = m.room_type(r["type_id"]), m.reward_name(r["reward_id"])
+links = [((0,0),(1,0),1), ((0,0),(1,1),1), ((1,0),(2,0),2), ((1,1),(2,1),2), ((1,1),(2,0),2), ((2,0),(3,0),2), ((2,1),(3,0),2)]
+floor = {"rooms": rooms, "links": links, "current": (0,0), "res": {"water": 1, "bronze": 0, "silver": 0, "gold": 0, "honour": 80}}
+plan = m.solve_trial(floor, "balanced"); print("route", plan["route"])
+assert plan["route"][-1] == (3,0)
+print(m.trial_overlay(floor, plan, 3440)[2]["lines"])
+book = {"offered": [(10, 1, 500), (9, 1, 2000), (0, 0, 9999)], "wanted": [(1, 11, 30)], "have": 100, "rect": (100, 100, 800, 600)}
+print(m.exchange_panel(book, 3440, 1440)["lines"])
+
+from poe2tools import radar
+rules = radar.threat_rules("Proximity, Aura+Cold")
+assert radar.threat_match(("MonsterProximityShield",), rules) == "MonsterProximityShield"
+assert radar.threat_match(("MonsterAuraFire",), rules) == ""
+assert radar.threat_match(("MonsterAuraX", "ColdDamage"), rules) == "MonsterAuraX+ColdDamage"
+print("TẤT CẢ OK")
+
+# ---- Battlefield ----
+from poe2tools import battlefield as bf
+T = lambda name, tags, props=(), res=(), desc="": {"id": name, "name": name, "desc": desc, "props": list(props), "tags": list(tags), "res": list(res)}
+melee = T("Swordsmen", ["Melee", "Human"], ["Sturdy"])
+archer = T("Archers", ["Ranged", "Human"], ["DamageFire"])
+undead_slayer = T("Templars", ["Melee"], ["EffectiveUndead"])
+snap = {"siege": True, "power": 1000, "enemy_power": 900,
+        "players": [{"slot": 1, "count": 50, "troop": melee, "rect": (0, 0, 10, 10)},
+                    {"slot": 2, "count": 40, "troop": archer, "rect": (20, 0, 10, 10)},
+                    {"slot": 3, "count": 30, "troop": undead_slayer, "rect": (40, 0, 10, 10)}],
+        "enemies": [{"lane": 0, "front": True, "count": 60, "troop": T("Skeletons", ["Undead", "Melee"], res=["FireVulnerable"])},
+                    {"lane": 1, "front": True, "count": 20, "troop": T("Wolves", ["Beast", "Melee"])}]}
+plan = bf.solve(snap, reserve_siege=True)
+where = {b["player"]["troop"]["name"]: b["code"] for b in plan["badges"]}
+print("battlefield", where)
+assert where["Swordsmen"].startswith("F") and where["Archers"].startswith("B")
+assert where["Templars"] == "F1", "quân diệt undead phải vào làn có undead"
+assert any(c["siege"] and c["code"] == "B3" for c in plan["cells"])
+
+# ---- Expedition ----
+import numpy as np
+from poe2tools import expedition as ex
+walk = np.ones((400, 400), np.uint8)
+snapx = {"det": (100, 100), "det_z": 0, "detonated": False, "logbook": False, "total": 4, "remaining": 4,
+         "radius": 30, "range": 87, "radius_pct": 0, "range_pct": 0, "placed": [],
+         "remnants": [{"grid": (180, 100), "z": 0, "mods": ["ExpeditionRelicUpsideItemQuantity"]},
+                      {"grid": (100, 200), "z": 0, "mods": ["ExpeditionRelicDownsideCannotBeLeechedFrom"]}],
+         "targets": [{"grid": (230, 110), "z": 0, "kind": "runic"}, {"grid": (260, 100), "z": 0, "kind": "currency"},
+                     {"grid": (100, 230), "z": 0, "kind": "runic"}]}
+res = ex.solve(snapx, walk, seconds=1.5, seed=1)
+print("expedition", res["score"], [s["grid"] for s in res["steps"]], res["warnings"])
+assert res["score"] > 0 and len(res["steps"]) <= 4
+assert all(math.dist(s["grid"], (100, 200)) > 31 for s in res["steps"]), "không được nổ trúng remnant No Leech"
+assert res["warnings"] and res["warnings"][0][1] == "No Leech"
+print("TẤT CẢ OK (2)")
+
+# ---- Mốc cả map ----
+from poe2tools import landmarks as lm
+rules = lm.rules_for("MapPlaza")
+assert lm.match_room(rules, "Metadata/Terrain/Maps/Plaza/Rooms/boss_01_flipped.arm")["label"] in ("Boss Room", "Boss")
+assert lm.match_room(rules, "Metadata/Terrain/Maps/Plaza/Rooms/boss_transition_01.arm") is None or \
+    lm.match_room(rules, "Metadata/Terrain/Maps/Plaza/Rooms/boss_transition_01.arm")["label"] not in ("Boss Room", "Boss")
+assert lm.match_room(rules, "Metadata/Terrain/Maps/Plaza/Rooms/Abyss/abyss_st_02.arm") is None, "tường vực Plaza không phải Abyss"
+assert lm.match_room(rules, "Metadata/Terrain/Gallows/Leagues/Conquerors/Encounters/Act5_Supplies_Oriathan_01.arm")["label"] == "Supplies"
+from types import SimpleNamespace as NS
+objs = lm.league_objects([NS(meta="Metadata/Terrain/Leagues/Ritual/RitualRuneObject", grid=(10.0, 10.0)),
+                          NS(meta="Metadata/Terrain/Leagues/Ritual/RitualRuneObject", grid=(500.0, 90.0)),
+                          NS(meta="Metadata/Terrain/Leagues/Ritual/RitualRuneLight", grid=(10.0, 10.0))])
+assert [o["label"] for o in objs] == ["Ritual", "Ritual"]
+assert lm.match_room(rules, "x/Rooms/Overlays/boss.arm") is None
+w = np.zeros((100, 100), np.uint8); w[60, 70] = 1
+assert lm.snap(w, 50, 50, 90, 90) == (70, 60)
+assert len(lm.cluster([(0, 0), (1, 1), (10, 10)])) == 2
+print("TẤT CẢ OK (3)")

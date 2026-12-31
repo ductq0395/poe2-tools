@@ -6,3 +6,4 @@ build/
 *.sqlite3
 config.json
 *.log
+samples/

@@ -86,6 +86,9 @@
   <button data-s="prices" class="on">Giá</button>
   <button data-s="flip">Flip</button>
   <button data-s="ground">Đồ rớt</button>
+  <button data-s="atlas">Atlas</button>
+  <button data-s="radar">Radar</button>
+  <button data-s="craft">Craft</button>
   <button data-s="farm">Phiên farm</button>
   <button data-s="glog">Map &amp; Trade</button>
   <button data-s="patch">Patch game</button>
@@ -147,12 +150,138 @@
         <label style="margin:0">Cỡ chữ <input id="grFont" type="number" min="10" max="48" step="1" style="width:60px" onchange="grSave()"></label>
         <label style="margin:0" title="Nhỏ hơn = quét nhanh hơn nhưng dễ đọc sót chữ">Độ nét OCR <input id="grScale" type="number" min="0.3" max="1" step="0.05" style="width:70px" onchange="grSave()"></label>
         <label style="margin:0;display:flex;gap:6px;align-items:center;color:var(--text)" title="Nhận món bằng icon, tải ~10 MB icon ở lần quét đầu"><input type="checkbox" id="grPanels" onchange="grSave()"> Đang mở hòm đồ / rương (Currency, Expedition, Ritual, Essence, Fragment, Breach, Socketables, Delirium, Abyss) / Favours của Ritual thì hiện giá từng ô</label>
+        <label style="margin:0;display:flex;gap:6px;align-items:center;color:var(--text)" title="Ảnh cả màn hình + kết quả từng ô, ở ~/.config/poe2-tools/last-scans, không gửi đi đâu"><input type="checkbox" id="grKeep" onchange="grSave()"> Giữ 3 lần quét gần nhất trên máy để tìm lỗi</label>
         <label style="margin:0;display:flex;gap:6px;align-items:center;color:var(--text)" title="Chỉ đọc được tên base nên đồ trắng cùng base cũng hiện"><input type="checkbox" id="grGuess" onchange="grSave()"> Đoán unique chưa identify ("?" + khoảng giá)</label>
       </div>
     </div>
     <div class="card" style="max-width:900px"><b>Lần quét gần nhất</b> <span id="grState" class="muted"></span><table id="grTable" style="margin-top:8px"></table></div>
   </section>
 
+  <section id="atlas">
+    <div class="card" style="max-width:1000px">
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+        <b style="font-size:16px">Chỉ hướng trên Atlas</b><div style="flex:1"></div>
+        <span id="atState" class="muted"></span>
+        <button class="btn" onclick="atRead()">Đọc Atlas ngay</button>
+        <button class="btn gold" id="atBtn" onclick="atToggle()">Chỉ đường sau 3 giây</button>
+      </div>
+      <p class="muted" style="margin:6px 0 0">Mở Atlas (World) rồi bấm phím tắt: app đọc danh sách node từ bộ nhớ game (chỉ đọc, không ghi, không bấm hộ),
+        khoanh tròn mục tiêu đang trong màn hình, mũi tên ở mép chỉ tới mục tiêu ngoài màn, kèm đường đi ít map nhất (tính từ các map đã chạy).
+        Đọc được cả node còn sương mù. Kéo Atlas thì mũi tên chạy theo; bấm phím lần nữa để tắt.</p>
+      <p class="err" style="font-size:12px;margin:6px 0 0">GGG cấm công cụ đọc bộ nhớ game – dùng là chấp nhận rủi ro bị khoá tài khoản.</p>
+      <div id="atReady" style="margin-top:12px"></div>
+      <label>Phím tắt: COSMIC Settings → Keyboard → Custom shortcuts, thêm phím với lệnh</label>
+      <div style="display:flex;gap:6px"><input id="atCmd" readonly style="flex:1" onclick="this.select()"><button class="btn" onclick="navigator.clipboard.writeText($('atCmd').value)">Copy</button></div>
+      <div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:14px;align-items:center">
+        <label style="margin:0">Chỉ đường trong <input id="atSec" type="number" min="5" max="1800" step="5" style="width:70px" onchange="atSave()"> giây</label>
+        <label style="margin:0">Đọc lại mỗi <input id="atInt" type="number" min="0.1" max="2" step="0.05" style="width:60px" onchange="atSave()"> giây</label>
+      </div>
+      <details style="margin-top:10px"><summary class="muted">Vòng tròn lệch so với node? Chỉnh phép chiếu</summary>
+        <div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:8px;align-items:center">
+          <label style="margin:0">Tỉ lệ <input id="atScale" type="number" step="0.01" style="width:70px" onchange="atSave()"></label>
+          <label style="margin:0">Lệch ngang <input id="atOx" type="number" step="1" style="width:70px" onchange="atSave()"> px</label>
+          <label style="margin:0">Lệch dọc <input id="atOy" type="number" step="1" style="width:70px" onchange="atSave()"> px</label>
+          <label style="margin:0;display:flex;gap:6px;align-items:center;color:var(--text)"><input type="checkbox" id="atDbg" onchange="atSave()"> Lưu ảnh kiểm tra mỗi lần bấm</label>
+        </div>
+        <div id="atDbgImg" style="margin-top:8px"></div>
+      </details>
+    </div>
+    <div class="card" style="max-width:1000px">
+      <b>Loại mục tiêu</b> <span class="muted" style="font-size:12px">Đổi là ăn ngay ở lần đọc kế tiếp. "Trên Atlas" = số node loại đó chưa chạy ở lần đọc gần nhất.</span>
+      <table id="atKinds" style="margin-top:8px"></table>
+    </div>
+    <div class="card" style="max-width:1000px">
+      <b>Đang chỉ tới</b> <span id="atCount" class="muted"></span>
+      <table id="atTable" style="margin-top:8px"></table>
+    </div>
+  </section>
+
+  <section id="radar">
+    <div class="card" style="max-width:1000px">
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+        <b style="font-size:16px">Radar &amp; giá từ bộ nhớ game</b><div style="flex:1"></div>
+        <span id="rdState" class="muted"></span>
+      </div>
+      <p class="muted" style="margin:6px 0 0">Port từ POE2Radar: đọc bộ nhớ game (chỉ đọc, không ghi, không bấm hộ). Tất cả mặc định tắt; bật mục nào thì mục đó chạy nền.</p>
+      <p class="err" style="font-size:12px;margin:6px 0 0">GGG cấm công cụ đọc bộ nhớ game – dùng là chấp nhận rủi ro bị khoá tài khoản.</p>
+    </div>
+    <div class="card" style="max-width:1000px">
+      <b>Radar trên map lớn (Tab)</b>
+      <div style="margin:8px 0"><label><input type="checkbox" id="rdOn" onchange="rdSave()"> Bật radar</label>
+        <span class="muted" style="margin-left:16px">Tần số</span> <input id="rdHz" type="number" min="2" max="30" step="1" style="width:60px" onchange="rdSave()"> lần/giây</div>
+      <div id="rdShow"></div>
+      <div style="margin-top:10px"><span class="muted">Mod quái nguy hiểm</span>
+        <input id="rdThreats" style="width:520px" placeholder="vd: Proximity, Aura+Cold" onchange="rdSave()">
+        <div class="muted" style="font-size:12px">Phẩy = hoặc, dấu + = phải có hết; so khớp một phần tên mod (không phân biệt hoa thường). Cần bật mục "Quái có mod nguy hiểm".</div>
+        <details style="margin-top:6px"><summary class="muted">Mod đã gặp trong khu vực (bấm để thêm)</summary><div id="rdMods" style="margin-top:6px"></div></details>
+      </div>
+      <div id="rdStats" class="muted" style="margin-top:8px;font-size:12px"></div>
+    </div>
+    <div class="card" style="max-width:1000px">
+      <b>Giá từ bộ nhớ</b> <span class="muted">(dùng bảng giá poe.ninja và ngưỡng "đắt" của tab Đồ rớt)</span>
+      <div style="margin:8px 0;display:flex;flex-direction:column;gap:4px">
+        <label><input type="checkbox" id="loOn" onchange="loSave()"> Giá cạnh nhãn đồ rớt (thay cho chụp ảnh + OCR)</label>
+        <label><input type="checkbox" id="loUni" onchange="loSave()"> Lộ tên + giá unique chưa identify trên đất</label>
+        <label><input type="checkbox" id="loRew" onchange="loSave()"> Giá phần thưởng Ritual / War Spoils / War Provisions khi mở cửa sổ thưởng</label>
+      </div>
+      <div><span class="muted">Tần số</span> <input id="loHz" type="number" min="1" max="20" step="1" style="width:60px" onchange="loSave()"> lần/giây
+        <span class="muted" style="margin-left:16px">Ẩn món dưới</span> <input id="loMin" type="number" min="0" step="0.05" style="width:70px" onchange="loSave()"> div</div>
+      <div id="loState" class="muted" style="margin-top:8px;font-size:12px"></div>
+      <div id="loFound" style="margin-top:6px"></div>
+    </div>
+    <div class="card" style="max-width:1000px">
+      <b>League mechanic</b> <span class="muted">(hiện khi mở cửa sổ tương ứng trong game)</span>
+      <div id="meFeat" style="margin:8px 0"></div>
+      <div><span class="muted">Sekhemas – kiểu chấm điểm</span> <select id="meProf" onchange="meSave()"></select></div>
+      <details style="margin-top:6px"><summary class="muted">Expedition – remnant phải tránh khi đặt mìn</summary><div id="meWarn" style="margin-top:6px;columns:3"></div></details>
+      <div id="meState" class="muted" style="margin-top:8px;font-size:12px"></div>
+    </div>
+  </section>
+  <section id="craft">
+    <div class="card" style="max-width:1000px">
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+        <b style="font-size:16px">Craft trên ô đồ tab Currency</b><div style="flex:1"></div>
+        <span id="crState" class="muted"></span>
+        <button class="btn" onclick="crRead()">Đọc đồ trong ô</button>
+        <button class="btn gold" id="crBtn" onclick="crToggle()">Bắt đầu</button>
+      </div>
+      <p class="muted" style="margin:6px 0 0">Mở rương ở tab <b>Currency</b> và đặt đồ vào ô giữa. Tablet thì đặt vào ô của tab <b>Fragment/Tablet</b>.
+        Không có tab đó thì tool báo lỗi và không chạy. Chỉ chạy khi bạn bấm nút / phím tắt; bấm lần nữa để dừng.</p>
+      <p class="err" style="font-size:12px;margin:6px 0 0">Chế độ tự động là macro bấm hộ (nhiều hành động mỗi phím) – GGG cấm, dễ bị phát hiện hơn đọc bộ nhớ: rủi ro khoá tài khoản.
+        Lúc tool đang đập đừng chạm chuột.</p>
+      <div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:12px;align-items:center">
+        <label style="margin:0"><input type="radio" name="crMode" value="semi" onchange="crSave()"> Bán tự động: bạn tự đập, trúng mod thì ô đồ bị chặn click</label>
+        <label style="margin:0"><input type="radio" name="crMode" value="auto" onchange="crSave()"> Tự động theo kịch bản</label>
+      </div>
+      <label>Phím tắt (bật/tắt): COSMIC Settings → Keyboard → Custom shortcuts, thêm phím với lệnh</label>
+      <div style="display:flex;gap:6px"><input id="crCmd" readonly style="flex:1" onclick="this.select()"><button class="btn" onclick="navigator.clipboard.writeText($('crCmd').value)">Copy</button></div>
+    </div>
+    <div class="card" style="max-width:1000px">
+      <b>Mod mong muốn</b> <span class="muted" style="font-size:12px">mỗi dòng 1 mod (id mod của game, khớp một phần tên, * đại diện; thêm &gt;= số để đòi giá trị; giá trị = trung bình các số của mod). Chỉ xét mod explicit.</span>
+      <textarea id="crTarget" rows="6" style="width:100%;margin-top:6px;font-family:monospace" placeholder="IncreasedLife >= 100&#10;MovementVelocity >= 30&#10;*Resist* >= 40" onchange="crSave()"></textarea>
+      <div><span class="muted">Trúng khi khớp ít nhất</span> <input id="crNeed" type="number" min="1" max="6" step="1" style="width:50px" onchange="crSave()"> dòng</div>
+    </div>
+    <div class="card" style="max-width:1000px">
+      <b>Kịch bản (chế độ tự động)</b> <span class="muted" style="font-size:12px">chạy từ trên xuống rồi lặp, luôn dừng ngay khi trúng</span>
+      <div style="margin-top:6px"><span class="muted">Mẫu:</span>
+        <button class="btn" style="padding:2px 8px;font-size:12px" onclick="crPreset('chaos')">Spam Chaos</button>
+        <button class="btn" style="padding:2px 8px;font-size:12px" onclick="crPreset('magic')">Transmute → Aug → Regal</button>
+      </div>
+      <textarea id="crScript" rows="6" style="width:100%;margin-top:6px;font-family:monospace" placeholder="use Chaos Orb" onchange="crSave()"></textarea>
+      <div class="muted" style="font-size:12px">Lệnh: <code>use &lt;tên currency&gt;</code> · <code>stop</code> · <code>goto &lt;số dòng&gt;</code>, thêm <code>if &lt;điều kiện&gt;</code>.
+        Điều kiện nối bằng <code>and</code>: <code>rarity=normal|magic|rare</code> · <code>mods&lt;2</code> (số mod explicit) · <code>hit</code> / <code>!hit</code> · <code>has &lt;mẫu&gt;</code> / <code>!has &lt;mẫu&gt;</code>.
+        Tên currency như trong game; tìm trong tab rồi tới túi đồ.</div>
+      <div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:8px;align-items:center">
+        <label style="margin:0">Chờ giữa các click <input id="crDelay" type="number" min="0.1" max="3" step="0.05" style="width:60px" onchange="crSave()"> giây</label>
+        <label style="margin:0">Đập tối đa <input id="crMax" type="number" min="1" max="5000" step="1" style="width:70px" onchange="crSave()"> lần</label>
+      </div>
+    </div>
+    <div class="card" style="max-width:1000px">
+      <b>Đồ trong ô</b> <span id="crItemName" class="muted"></span>
+      <div id="crItem" style="margin-top:6px"></div>
+      <details style="margin-top:6px"><summary class="muted">Lịch sử lần đập</summary><div id="crHist" style="margin-top:6px"></div></details>
+    </div>
+  </section>
   <section id="farm">
     <div class="row" style="align-items:flex-start">
       <div class="card" style="flex:1;min-width:640px">
@@ -262,6 +391,9 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   if (b.dataset.s === "prices") pLoad();
   if (b.dataset.s === "flip") flLoad();
   if (b.dataset.s === "ground") grLoad(true);
+  if (b.dataset.s === "atlas") atLoad(true);
+  if (b.dataset.s === "radar") rdLoad(true);
+  if (b.dataset.s === "craft") crLoad(true);
   if (b.dataset.s === "farm") loadSessions();
   if (b.dataset.s === "glog") glLoad();
   if (b.dataset.s === "patch") loadPatch();
@@ -398,7 +530,7 @@ async function grLoad(check) {
   let g; try { g = await api("/api/ground" + (check ? "?check=1" : "")); } catch (e) { $("grState").innerHTML = `<span class="err">${esc(e.message)}</span>`; return; }
   if (check) {
     $("grSec").value = CFG.ground_seconds; $("grMin").value = CFG.ground_min_ex; $("grHot").value = CFG.ground_hot_div;
-    $("grFont").value = CFG.ground_font; $("grScale").value = CFG.ground_scale; $("grGuess").checked = CFG.ground_guess; $("grPanels").checked = CFG.ground_panels;
+    $("grFont").value = CFG.ground_font; $("grScale").value = CFG.ground_scale; $("grGuess").checked = CFG.ground_guess; $("grPanels").checked = CFG.ground_panels; $("grKeep").checked = CFG.ground_keep_scans;
     $("grCmd").value = g.command; $("grBtn").disabled = g.problems.length > 0;
     $("grReady").innerHTML = g.problems.length
       ? `<div class="err">${g.problems.map(esc).join("<br>")}</div><div class="muted" style="margin-top:6px">Cài phần còn thiếu theo mục "Đồ rớt" trong README rồi chạy lại poe2-tools.</div>`
@@ -413,12 +545,161 @@ async function grLoad(check) {
 async function grSave() {
   const n = (id, d) => { const v = parseFloat($(id).value); return isNaN(v) ? d : v; };
   CFG = await post("/api/config", { ground_seconds: Math.max(1, n("grSec", 6)), ground_min_ex: n("grMin", 1), ground_hot_div: n("grHot", 1),
-    ground_panels: $("grPanels").checked, ground_font: Math.max(10, Math.round(n("grFont", 18))), ground_scale: Math.min(1, Math.max(0.3, n("grScale", 0.75))), ground_guess: $("grGuess").checked });
+    ground_panels: $("grPanels").checked, ground_keep_scans: $("grKeep").checked, ground_font: Math.max(10, Math.round(n("grFont", 18))), ground_scale: Math.min(1, Math.max(0.3, n("grScale", 0.75))), ground_guess: $("grGuess").checked });
 }
 function grScan() {
   $("grBtn").disabled = true; $("grState").textContent = "quét sau 3 giây – chuyển sang game đi…";
   setTimeout(async () => { try { await post("/api/ground/scan"); } catch (e) { alert(e.message); } $("grBtn").disabled = false; }, 3000);
 }
+
+// ---------- chỉ hướng trên Atlas ----------
+let AT = null, atPoll = null;
+async function atLoad(check) {
+  try { AT = await api("/api/atlas" + (check ? "?check=1" : "")); } catch (e) { $("atState").innerHTML = `<span class="err">${esc(e.message)}</span>`; return; }
+  if (check) {
+    $("atSec").value = CFG.atlas_seconds; $("atInt").value = CFG.atlas_interval;
+    $("atScale").value = CFG.atlas_scale; $("atOx").value = CFG.atlas_offset_x; $("atOy").value = CFG.atlas_offset_y; $("atDbg").checked = CFG.atlas_debug;
+    $("atCmd").value = AT.command;
+    $("atReady").innerHTML = AT.problems.length
+      ? `<div class="err">${AT.problems.map(esc).join("<br>")}</div><div class="muted" style="margin-top:6px">Xem mục "Atlas" trong README.</div>`
+      : `<span class="pos">✓ Sẵn sàng</span>`;
+  }
+  if (!atPoll) atPoll = setInterval(() => { if ($("atlas").classList.contains("on")) atLoad(); }, 2000);
+  const l = AT.last || {};
+  $("atBtn").textContent = AT.running ? "Tắt chỉ đường" : "Chỉ đường sau 3 giây";
+  $("atState").innerHTML = (l.error ? `<span class="err">${esc(l.error)}</span> · ` : "") +
+    (AT.running ? `đang chỉ đường · ${esc(AT.status)}` : l.at ? `đọc lần cuối ${when(l.at)} · ${l.nodes} node · ${l.edges} đường nối` : "chưa đọc");
+  $("atDbgImg").innerHTML = AT.debug_img ? `<a href="/api/atlas/debug.jpg" target="_blank">Ảnh kiểm tra gần nhất</a> <span class="muted" style="font-size:12px">(vòng xanh lá = vị trí node app tính ra; phải trùng icon node)</span>` : "";
+  if (document.activeElement?.closest?.("#atKinds") == null) atRenderKinds();
+  atRender();
+}
+function atRenderKinds() {
+  $("atKinds").innerHTML = `<tr><th>Bật</th><th>Loại</th><th class="num">Số mũi tên tối đa</th><th class="num">Trên Atlas</th></tr>` +
+    AT.kinds.map(k => `<tr><td><input type="checkbox" ${k.on ? "checked" : ""} onchange="atKind('${k.key}', {on: this.checked})"></td>
+      <td><span style="color:${k.color}">■</span> ${esc(k.name)}</td>
+      <td class="num"><input type="number" min="0" max="99" step="1" value="${k.max}" style="width:60px" onchange="atKind('${k.key}', {max: Math.max(0, Math.round(+this.value || 0))})"></td>
+      <td class="num">${k.count ?? ""}</td></tr>`).join("");
+}
+function atRender() {
+  if (!AT) return;
+  const rows = (AT.last || {}).targets || [];
+  $("atCount").textContent = rows.length ? `${rows.length} mục tiêu` : "";
+  $("atTable").innerHTML = rows.length ? `<tr><th>Loại</th><th>Map</th><th class="num">Số map phải chạy</th><th>Trạng thái</th><th>Nội dung</th></tr>` +
+    rows.map(t => `<tr><td><span style="color:${t.color}">■</span> ${esc(t.name)}</td><td>${esc(t.map)}</td>
+      <td class="num">${t.hops ?? "?"}</td><td>${esc(t.state)}</td><td class="muted">${esc(t.content.join(", "))}</td></tr>`).join("")
+    : `<tr><td class="muted">Chưa có – mở Atlas trong game rồi bấm "Đọc Atlas ngay" hoặc phím tắt.</td></tr>`;
+}
+let CR = null, crTimer = null;
+const CR_RARITY = ["Normal", "Magic", "Rare", "Unique"];
+const CR_PRESETS = {
+  chaos: "use Chaos Orb",
+  magic: "use Orb of Transmutation if rarity=normal\nuse Orb of Augmentation if rarity=magic and mods<2\nuse Regal Orb if rarity=magic\nstop if rarity=rare",
+};
+async function crLoad(first) {
+  clearTimeout(crTimer);
+  if (!$("craft").classList.contains("on")) return;
+  try { CR = await api("/api/craft"); } catch (e) { $("crState").textContent = e.message; return; }
+  if (first) {
+    document.querySelectorAll("input[name=crMode]").forEach(r => r.checked = r.value === (CFG.craft_mode || "semi"));
+    $("crTarget").value = CFG.craft_target || ""; $("crNeed").value = CFG.craft_need || 1;
+    $("crScript").value = CFG.craft_script || ""; $("crDelay").value = CFG.craft_delay ?? 0.25; $("crMax").value = CFG.craft_max ?? 50;
+    $("crCmd").value = CR.command;
+  }
+  $("crBtn").textContent = CR.running ? "Dừng" : "Bắt đầu";
+  $("crState").innerHTML = (CR.error ? `<span class="err">${esc(CR.error)}</span> · ` : "") + esc(CR.running ? `đang chạy (${CR.mode}) · ${CR.status}` : CR.status || "chưa chạy");
+  crRenderItem();
+  crTimer = setTimeout(() => crLoad(false), CR.running ? 700 : 2000);
+}
+function crRenderItem() {
+  const l = CR?.last || {};
+  $("crItemName").textContent = l.name ? `${l.name} · ${CR_RARITY[l.rarity] || ""} · tab ${l.kind === "tablet" ? "Fragment/Tablet" : "Currency"}` : "";
+  $("crItem").innerHTML = l.mods ? "<table>" + l.mods.map(m => `<tr><td class="muted">${esc(m.kind)}</td><td>${esc(m.id)}</td><td class="num">${esc(m.values.join(" – "))}</td>
+      <td>${m.kind === "explicit" ? `<button class="btn" style="padding:1px 6px;font-size:12px" onclick="crAdd('${esc(m.id.replace(/\d+_*$/, ""))}')">+ mong muốn</button>` : ""}</td></tr>`).join("") + "</table>"
+    : '<span class="muted">Bấm "Đọc đồ trong ô" khi đang mở rương ở tab Currency.</span>';
+  $("crHist").innerHTML = (CR?.history || []).slice().reverse().map(h => `<div style="font-size:12px">${h.n}. ${esc(h.currency || "")} → ${esc(h.mods.join(", "))}${h.hit ? ' <b class="gold">TRÚNG</b>' : ""}</div>`).join("") || '<span class="muted">Chưa có.</span>';
+}
+function crAdd(id) {
+  const lines = $("crTarget").value.split("\n").filter(s => s.trim());
+  if (!lines.some(l => l.trim().startsWith(id))) lines.push(id);
+  $("crTarget").value = lines.join("\n"); crSave();
+}
+function crPreset(k) { $("crScript").value = CR_PRESETS[k]; crSave(); }
+async function crSave() {
+  const n = (id, d) => { const v = parseFloat($(id).value); return isNaN(v) ? d : v; };
+  CFG = await post("/api/config", { craft_mode: document.querySelector("input[name=crMode]:checked")?.value || "semi",
+    craft_target: $("crTarget").value, craft_need: Math.max(1, Math.round(n("crNeed", 1))), craft_script: $("crScript").value,
+    craft_delay: Math.min(3, Math.max(0.1, n("crDelay", 0.25))), craft_max: Math.max(1, Math.round(n("crMax", 50))) });
+}
+async function crRead() {
+  try { CR.last = await post("/api/craft/read"); CR.error = ""; } catch (e) { CR.error = e.message; }
+  crRenderItem(); $("crState").innerHTML = CR.error ? `<span class="err">${esc(CR.error)}</span>` : "đã đọc";
+}
+async function crToggle() {
+  await crSave();
+  try { await post("/api/craft/scan"); } catch (e) { $("crState").innerHTML = `<span class="err">${esc(e.message)}</span>`; return; }
+  crLoad(false);
+}
+let RD = null, LO = null, rdTimer = null;
+async function rdLoad(first) {
+  clearTimeout(rdTimer);
+  if (!$("radar").classList.contains("on")) return;
+  let ME;
+  try { [RD, LO, ME] = await Promise.all([api("/api/radar"), api("/api/loot"), api("/api/mechanics")]); } catch (e) { $("rdState").textContent = e.message; return; }
+  if (first) {
+    $("rdOn").checked = RD.on; $("rdHz").value = RD.hz; $("rdThreats").value = RD.threats || "";
+    $("loOn").checked = LO.on; $("loUni").checked = LO.uniques; $("loRew").checked = LO.rewards;
+    $("loHz").value = LO.hz; $("loMin").value = LO.min_div;
+    $("meFeat").innerHTML = ME.features.map(f => `<label style="display:block"><input type="checkbox" data-k="${esc(f.key)}" ${f.on ? "checked" : ""} onchange="meSave()"> ${esc(f.name)}</label>`).join("");
+    $("meWarn").innerHTML = Object.entries(ME.exp_danger).map(([k, v]) => `<label style="display:block"><input type="checkbox" data-k="${esc(k)}" ${ME.exp_warn.includes(k) ? "checked" : ""} onchange="meSave()"> ${esc(v)}</label>`).join("");
+    $("meProf").innerHTML = Object.entries(ME.profiles).map(([k, v]) => `<option value="${esc(k)}" ${k === ME.profile ? "selected" : ""}>${esc(v)}</option>`).join("");
+    $("rdShow").innerHTML = RD.show.map(k => `<label style="display:block"><input type="checkbox" data-k="${esc(k.key)}" ${k.on ? "checked" : ""} onchange="rdSave()"> ${esc(k.name)}</label>`).join("");
+  }
+  $("rdState").textContent = "radar: " + RD.status + (RD.error ? " – " + RD.error : "");
+  $("rdStats").textContent = RD.stats && Object.keys(RD.stats).length ? JSON.stringify(RD.stats) : "";
+  $("rdMods").innerHTML = (RD.mods || []).map(([m, n]) => `<button class="btn" style="margin:2px;padding:2px 6px;font-size:12px" onclick="rdAddMod('${esc(m)}')">${esc(m)} <span class="muted">${n}</span></button>`).join("") || '<span class="muted">Chưa gặp (bật radar và vào map).</span>';
+  $("loState").textContent = "giá: " + LO.status + (LO.error ? " – " + LO.error : "");
+  $("loFound").innerHTML = LO.found.length ? "<table>" + LO.found.map(f => `<tr><td>${esc(f.name)}</td><td class="${f.hot ? "gold" : ""}">${esc(f.text)}</td></tr>`).join("") + "</table>" : "";
+  $("meState").textContent = "mechanic: " + ME.status + (ME.error ? " – " + ME.error : "");
+  rdTimer = setTimeout(() => rdLoad(false), 2000);
+}
+function rdAddMod(m) {
+  const cur = $("rdThreats").value.split(",").map(s => s.trim()).filter(Boolean);
+  if (!cur.includes(m)) cur.push(m);
+  $("rdThreats").value = cur.join(", "); rdSave();
+}
+async function rdSave() {
+  const show = Object.fromEntries([...document.querySelectorAll("#rdShow input")].map(i => [i.dataset.k, i.checked]));
+  const hz = parseFloat($("rdHz").value);
+  CFG = await post("/api/config", { radar_on: $("rdOn").checked, radar_hz: isNaN(hz) ? 15 : Math.min(30, Math.max(2, hz)),
+    radar_show: show, radar_threats: $("rdThreats").value });
+}
+async function meSave() {
+  const on = Object.fromEntries([...document.querySelectorAll("#meFeat input")].map(i => [i.dataset.k, i.checked]));
+  const warn = [...document.querySelectorAll("#meWarn input")].filter(i => i.checked).map(i => i.dataset.k);
+  CFG = await post("/api/config", { mech_on: on, mech_trial_profile: $("meProf").value, mech_exp_warn: warn });
+}
+async function loSave() {
+  const hz = parseFloat($("loHz").value), mn = parseFloat($("loMin").value);
+  CFG = await post("/api/config", { loot_on: $("loOn").checked, loot_uniques: $("loUni").checked, loot_rewards: $("loRew").checked,
+    loot_hz: isNaN(hz) ? 8 : Math.min(20, Math.max(1, hz)), loot_min_div: isNaN(mn) ? 0 : Math.max(0, mn) });
+}
+async function atSave() {
+  const n = (id, d) => { const v = parseFloat($(id).value); return isNaN(v) ? d : v; };
+  CFG = await post("/api/config", { atlas_seconds: Math.max(5, n("atSec", 120)), atlas_interval: Math.min(2, Math.max(0.1, n("atInt", 0.25))),
+    atlas_scale: n("atScale", 1), atlas_offset_x: n("atOx", 0), atlas_offset_y: n("atOy", 0), atlas_debug: $("atDbg").checked });
+}
+async function atKind(key, change) {
+  const kinds = Object.fromEntries(AT.kinds.map(k => [k.key, { on: k.on, max: k.max }]));
+  kinds[key] = { ...kinds[key], ...change };
+  CFG = await post("/api/config", { atlas_kinds: kinds });
+  await atLoad();
+}
+function atToggle() {
+  if (AT && AT.running) { post("/api/atlas/scan").then(() => atLoad()).catch(e => alert(e.message)); return; }
+  $("atBtn").disabled = true; $("atState").textContent = "chỉ đường sau 3 giây – chuyển sang game, mở Atlas…";
+  setTimeout(async () => { try { await post("/api/atlas/scan"); } catch (e) { alert(e.message); } $("atBtn").disabled = false; atLoad(); }, 3000);
+}
+async function atRead() { try { await post("/api/atlas/read"); } catch (e) { alert(e.message); } await atLoad(); }
 
 // ---------- farm sessions ----------
 let SESS = [];

@@ -31,6 +31,7 @@ LAYOUT = ICON_DIR / "layout.json"
 CELL = 52.6 / 1080              # cạnh 1 ô / chiều cao màn hình
 FINE, COARSE = 64, 24           # cỡ chuẩn hoá của 1 ô khi so icon
 MIN_SCORE = 0.62
+trace: list[dict] = []          # nhật ký từng ô của lần quét gần nhất, ground.py ghi ra file để tìm lỗi
 WHITE = 185
 RIVAL, SLACK = 1.12, .5         # ứng viên có sai số < RIVAL × món khớp nhất + SLACK thì coi là chưa phân biệt được
 COMMON = {"Orb of Transmutation", "Orb of Augmentation", "Regal Orb", "Exalted Orb", "Chaos Orb", "Orb of Alchemy", "Vaal Orb",
@@ -676,19 +677,32 @@ def _lit(image, box, full) -> bool:
 
 def read(image, boxes, book: IconBook, ocr, only=None, strict=.8) -> list[dict]:
     """Món xếp chồng trong từng ô. only = các icon của tab rương đang mở."""
-    got = [(b, ids, score) for b, (score, ids) in zip(boxes, book.match(image, boxes)) if score >= MIN_SCORE]
+    found = list(zip(boxes, book.match(image, boxes)))
+
+    def note(box, ids, score, why, **more):
+        trace.append({"box": [round(float(v), 1) for v in box], "score": round(float(score), 3), "result": why,
+                      "names": [book.items[i][0]["name"] for i in ids[:4]], **more})
+    for b, (score, ids) in found:
+        if .3 < score < MIN_SCORE:
+            note(b, ids, score, "bỏ: khớp yếu")
+    got = [(b, ids, score) for b, (score, ids) in found if score >= MIN_SCORE]
     if only is not None:
         # so với MỌI món, không chỉ món của tab: tab lạ (tab chưa hỗ trợ) thì icon thuộc nhóm khác → không hiện gì
         mine = [g for g in got if set(g[1]) & set(only)]
         firm = [g for g in got if g[2] > strict]
+        for b, ids, score in got:
+            if not set(ids) & set(only):
+                note(b, ids, score, "bỏ: món không thuộc tab này")
         if len([g for g in firm if set(g[1]) & set(only)]) < len(firm) * .6:
             return []
         got = [(b, [i for i in ids if i in only], score) for b, ids, score in mine]
     out = []
     for (box, ids, score), n in zip(got, counts(ocr, image, [g[0] for g in got])):
         if n is None and (score < strict or (only is not None and not _lit(image, box, book.full[ids[0]]))):
+            note(box, ids, score, "bỏ: không đọc được số, coi là ô trống")
             continue                    # ô trống của tab rương (icon mờ, không có số), hoặc khớp nhầm
         t = tier(image, *box)
+        note(box, ids, score, "hiện", count=n, tier=t)
         cand = []
         for i in ids:
             one = _name(book.items[i], t)
@@ -711,6 +725,7 @@ def read_grid(image, grid, book: IconBook, uniques: "UniqueBook", ocr) -> list[d
 def scan(image, book: IconBook, uniques: "UniqueBook", ocr) -> list[tuple[str, list[dict]]]:
     """[(tên khung, các món)]; rỗng = không mở khung nào → quét đồ rớt như thường."""
     import cv2
+    trace.clear()
     if not book.probes:
         return []
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)

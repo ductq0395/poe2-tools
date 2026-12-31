@@ -11,6 +11,8 @@ overlay = ["rapidocr-onnxruntime", "rapidfuzz", "numpy", "opencv-python"]   # gi
 [project.scripts]
 poe2-tools = "poe2tools.app:main"
 poe2-scan = "poe2tools.scan:main"
+poe2-atlas = "poe2tools.scan:atlas"
+poe2-craft = "poe2tools.scan:craft"
 
 [build-system]
 requires = ["setuptools>=68"]
@@ -20,4 +22,4 @@ build-backend = "setuptools.build_meta"
 include = ["poe2tools*"]
 
 [tool.setuptools.package-data]
-poe2tools = ["static/*"]
+poe2tools = ["static/*", "data/*"]

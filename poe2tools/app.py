@@ -14,7 +14,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 
 from . import config as cfgmod
-from . import flip, ground
+from . import atlas, craft, flip, ground, loot, mechanics, radar
 from .db import DB
 from .gamelog import LogReader, candidates, filter_status, find_log
 from .prices import Prices, pick_league
@@ -113,6 +113,14 @@ async def flip_auto_loop():
         await asyncio.sleep(max(10.0, delay))
 
 
+def screen_size() -> tuple[int, int]:
+    """(rộng, cao) màn hình theo pixel ảnh chụp – chụp 1 lần rồi nhớ (overlay quy đổi sang pixel logic)."""
+    if "screen" not in state:
+        img = ground.capture()
+        state["screen"] = (img.shape[1], img.shape[0])
+    return state["screen"]
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     state["cfg"] = cfgmod.load()
@@ -121,6 +129,14 @@ async def lifespan(app: FastAPI):
     state["prices"] = Prices()
     state["flip"] = flip.FlipScanner()
     state["ground"] = ground.GroundScanner()
+    state["atlas"] = atlas.AtlasScanner(state["db"], state["ground"]._send)   # dùng chung cửa sổ overlay
+    state["radar"] = radar.Radar(cfg, state["ground"]._send, screen_size)
+    state["radar"].start()
+    state["loot"] = loot.Loot(cfg, lambda: state["prices"], state["ground"]._send, screen_size)
+    state["loot"].start()
+    state["mech"] = mechanics.Mechanics(cfg, state["ground"]._send, screen_size)
+    state["mech"].start()
+    state["craft"] = craft.Crafter(cfg, state["ground"]._send, screen_size)
     task = asyncio.create_task(log_loop())
     flip_task = asyncio.create_task(flip_auto_loop())
     league_task = asyncio.create_task(league_loop())
@@ -128,6 +144,11 @@ async def lifespan(app: FastAPI):
     task.cancel()
     flip_task.cancel()
     league_task.cancel()
+    state["atlas"].close()
+    state["radar"].close()
+    state["loot"].close()
+    state["mech"].close()
+    state["craft"].close()
     state["ground"].close()
 
 
@@ -261,6 +282,115 @@ async def ground_scan():
 
 
 # ---------------- game log: map tracker + trades ----------------
+# ---------------- chỉ hướng trên Atlas (đọc bộ nhớ game) ----------------
+def _atlas_problems() -> list[str]:
+    from . import atlas_mem
+    out = [p for p in ground.problems() if not p.startswith("Thiếu thư viện Python")]   # Atlas không cần OCR
+    if atlas_mem.find_pid() is None:
+        out.append("Game chưa chạy (không thấy PathOfExile.exe)")
+    return out
+
+
+@app.get("/api/atlas")
+async def atlas_get(check: bool = False):
+    a, c = state["atlas"], cfg()
+    kinds = {**atlas.default_kinds(), **(c.atlas_kinds or {})}
+    counts = (a.last or {}).get("counts", {})
+    out = {"running": a.running, "status": a.status, "last": a.last,
+           "kinds": [{"key": k, "name": v[0], "color": v[1], "count": counts.get(k), **kinds[k]}
+                     for k, v in atlas.KINDS.items()],
+           "debug_img": str(atlas.DEBUG_IMG) if atlas.DEBUG_IMG.exists() else "",
+           "command": shutil.which("poe2-atlas") or str(Path(sys.executable).with_name("poe2-atlas"))}
+    if check:
+        out["problems"] = await asyncio.to_thread(_atlas_problems)
+    return out
+
+
+@app.post("/api/atlas/scan")
+async def atlas_scan():
+    """Gọi từ lệnh poe2-atlas (phím tắt) hoặc nút trên web: bật / tắt chỉ đường."""
+    a, c = state["atlas"], cfg()
+    if not a.running and not state.get("atlas_ok"):
+        bad = await asyncio.to_thread(_atlas_problems)
+        if bad:
+            raise HTTPException(503, "; ".join(bad))
+        state["atlas_ok"] = True
+    return {"ok": True, "running": a.toggle(c, ground.capture)}
+
+
+# ---------------- craft (ô đồ tab Currency / Fragment-Tablet) ----------------
+@app.get("/api/craft")
+async def craft_get():
+    k, c = state["craft"], cfg()
+    return {"running": k.running, "mode": k.mode or c.craft_mode, "status": k.status, "error": k.error,
+            "last": k.last, "history": k.history[-60:],
+            "command": shutil.which("poe2-craft") or str(Path(sys.executable).with_name("poe2-craft"))}
+
+
+@app.post("/api/craft/read")
+async def craft_read():
+    try:
+        return await asyncio.to_thread(state["craft"].read)
+    except (craft.CraftError, craft.GameMemError) as e:
+        raise HTTPException(409, str(e)) from e
+
+
+@app.post("/api/craft/scan")
+async def craft_toggle():
+    """Gọi từ lệnh poe2-craft (phím tắt) hoặc nút trên web: bật / tắt craft."""
+    try:
+        return {"ok": True, "running": await asyncio.to_thread(state["craft"].toggle)}
+    except (craft.CraftError, craft.GameMemError, craft.InputError) as e:
+        raise HTTPException(409, str(e)) from e
+
+
+@app.post("/api/atlas/read")
+async def atlas_read():
+    """Đọc Atlas 1 lần (không vẽ) để xem trên web."""
+    from .atlas_mem import AtlasMemError
+    a = state["atlas"]
+    try:
+        await asyncio.to_thread(a.read, cfg())
+    except AtlasMemError as e:
+        raise HTTPException(409, str(e)) from e
+    return {"ok": True}
+
+
+@app.get("/api/atlas/debug.jpg")
+async def atlas_debug_img():
+    if not atlas.DEBUG_IMG.exists():
+        raise HTTPException(404, "Chưa có ảnh kiểm tra")
+    return FileResponse(atlas.DEBUG_IMG, headers={"Cache-Control": "no-store"})
+
+
+# ---------------- radar trên map lớn (đọc bộ nhớ game) ----------------
+@app.get("/api/radar")
+async def radar_get():
+    r, c = state["radar"], cfg()
+    show = {**radar.default_show(), **(c.radar_show or {})}
+    return {"on": c.radar_on, "hz": c.radar_hz, "status": r.status, "error": r.error, "stats": r.stats,
+            "threats": c.radar_threats,
+            "mods": sorted(((m, len(ids)) for m, ids in r.seen_mods.items()), key=lambda x: -x[1])[:150],
+            "show": [{"key": k, "name": v, "on": show[k]} for k, v in radar.SHOW.items()]}
+
+
+@app.get("/api/loot")
+async def loot_get():
+    lo, c = state["loot"], cfg()
+    return {"on": c.loot_on, "uniques": c.loot_uniques, "rewards": c.loot_rewards, "hz": c.loot_hz,
+            "min_div": c.loot_min_div, "status": lo.status, "error": lo.error,
+            "found": lo.found[:50]}
+
+
+@app.get("/api/mechanics")
+async def mechanics_get():
+    m, on = state["mech"], cfg().mech_on or {}
+    return {"status": m.status, "error": m.error, "last": m.last, "profile": cfg().mech_trial_profile,
+            "profiles": mechanics.PROFILES, "exp_danger": mechanics.EXP_DANGER,
+            "exp_warn": sorted(cfg().mech_exp_warn if cfg().mech_exp_warn is not None else mechanics.expedition.DEFAULT_WARN),
+            "features": [{"key": k, "name": v, "on": bool(on.get(k))} for k, v in mechanics.FEATURES.items()]}
+
+
 @app.get("/api/log/status")
 async def log_status():
     lr = state["log"]

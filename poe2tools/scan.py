@@ -1,4 +1,7 @@
-"""Lệnh `poe2-scan`: gán vào phím tắt của COSMIC. Bảo server quét đồ rớt 1 lần; server chưa chạy thì bật lên."""
+"""Lệnh gán vào phím tắt của COSMIC; server chưa chạy thì bật lên.
+  poe2-scan  – quét giá đồ rớt 1 lần
+  poe2-atlas – bật/tắt chỉ đường trên Atlas (đọc bộ nhớ game)
+  poe2-craft – bật/tắt craft trên ô đồ tab Currency (Fragment/Tablet cho tablet)"""
 from __future__ import annotations
 
 import json
@@ -10,13 +13,15 @@ import time
 import urllib.error
 import urllib.request
 
-URL = f"http://127.0.0.1:{os.environ.get('POE2_TOOLS_PORT', '8788')}/api/ground/scan"
+BASE = f"http://127.0.0.1:{os.environ.get('POE2_TOOLS_PORT', '8788')}"
+URL = BASE + "/api/ground/scan"
+TITLE = "PoE2 giá đồ rớt"
 
 
 def fail(msg: str):
     """Chạy từ phím tắt thì không có terminal → báo bằng thông báo desktop."""
     if shutil.which("notify-send"):
-        subprocess.run(["notify-send", "-a", "poe2-tools", "PoE2 giá đồ rớt", msg], check=False)
+        subprocess.run(["notify-send", "-a", "poe2-tools", TITLE, msg], check=False)
     sys.exit(msg)
 
 
@@ -47,5 +52,17 @@ def main():
     fail("Không bật được poe2-tools – xem ~/.config/poe2-tools/poe2-tools.log")
 
 
-if __name__ == "__main__":
+def atlas():
+    global URL, TITLE
+    URL, TITLE = BASE + "/api/atlas/scan", "PoE2 Atlas"
     main()
+
+
+def craft():
+    global URL, TITLE
+    URL, TITLE = BASE + "/api/craft/scan", "PoE2 Craft"
+    main()
+
+
+if __name__ == "__main__":
+    atlas() if "--atlas" in sys.argv else main()

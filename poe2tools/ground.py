@@ -22,6 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import panels
+from .config import CONFIG_DIR
 
 log = logging.getLogger("poe2tools.ground")
 SYSTEM_PYTHON = "/usr/bin/python3"
@@ -202,6 +203,26 @@ def capture():
     raise RuntimeError("Không chụp được màn hình – " + "; ".join(errors))
 
 
+DEBUG_DIR = CONFIG_DIR / "last-scans"
+KEEP = 3
+
+
+def save_scan(image, info: dict) -> None:
+    """Giữ KEEP lần quét gần nhất (ảnh màn hình + kết quả từng ô), chỉ trên máy này, để tìm lỗi nhận sai/thiếu."""
+    import cv2
+    try:
+        DEBUG_DIR.mkdir(parents=True, exist_ok=True)
+        DEBUG_DIR.chmod(0o700)
+        name = time.strftime("%Y%m%d-%H%M%S")
+        cv2.imwrite(str(DEBUG_DIR / f"{name}.png"), image, [cv2.IMWRITE_PNG_COMPRESSION, 3])
+        (DEBUG_DIR / f"{name}.json").write_text(json.dumps(info, ensure_ascii=False, indent=1))
+        for ext in ("png", "json"):
+            for old in sorted(DEBUG_DIR.glob(f"*.{ext}"))[:-KEEP]:
+                old.unlink()
+    except OSError as e:
+        log.warning("không lưu được lần quét: %s", e)
+
+
 # ---------------- hòm đồ / tab rương ----------------
 def panel_tags(shown, ex_per_div: float, cfg) -> dict:
     tags, found, titles = [], [], []
@@ -272,6 +293,14 @@ class GroundScanner:
     def _work(self, cfg, prices) -> dict:
         """{tags, width, found, title} – found/title cho tab Đồ rớt trên web."""
         image = capture()
+        panels.trace.clear()
+        got = self._read(cfg, prices, image)
+        if cfg.ground_keep_scans:
+            info = {"title": got["title"], "found": got["found"], "cells": list(panels.trace)}
+            self._pool.submit(save_scan, image, info)       # ghi sau khi giá đã hiện
+        return got
+
+    def _read(self, cfg, prices, image) -> dict:
         if self._reader is None:
             self._reader = Reader()
         rate = prices.rates.get("exalted") or 0

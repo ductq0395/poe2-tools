@@ -14,7 +14,7 @@ poe2-tools
 # mở http://127.0.0.1:8788
 ```
 
-- Sửa file Python: `pkill -f poe2-tools; poe2-tools`. Chỉ sửa `static/index.html`: Ctrl+Shift+R.
+- Sửa file Python: `pkill -f 'bin/python.*poe2-tools'; poe2-tools`. Chỉ sửa `static/index.html`: Ctrl+Shift+R.
 - Đổi dependency: `pipx install -e --force ~/Downloads/poe2-tools`.
 - Đổi port: `env POE2_TOOLS_PORT=8790 poe2-tools`. Log chi tiết: `env POE2_TOOLS_DEBUG=1 poe2-tools`.
 
@@ -79,7 +79,7 @@ Bấm phím tắt trong game: chụp màn hình 1 lần → OCR tên đồ → v
 ```fish
 sudo pacman -S --needed grim gtk3 gtk-layer-shell python-gobject python-cairo noto-fonts
 pipx install --force -e ~/Downloads/poe2-tools"[overlay]"
-pkill -f poe2-tools; poe2-tools
+pkill -f 'bin/python.*poe2-tools'; poe2-tools
 ```
 
 - COSMIC Settings → Keyboard → Custom shortcuts: thêm phím với lệnh `~/.local/bin/poe2-scan` (ghi đường dẫn đầy đủ, tab Đồ rớt có nút Copy). Server chưa chạy thì lệnh này tự bật nền.
@@ -91,6 +91,53 @@ pkill -f poe2-tools; poe2-tools
   - Đổi độ phân giải hoặc nhận sai vị trí ô trong tab: xoá `icons/layout.json` để dò lại.
 - Unique chưa identify chỉ có tên base → `?` + khoảng giá; đồ trắng cùng base cũng hiện như vậy. Không có giá đồ rare.
 - Chụp bằng `grim` (COSMIC cần ≥ 1.5), dự phòng `cosmic-screenshot`. Nhiều màn hình chưa hỗ trợ.
+
+### Atlas – chỉ hướng tới mục tiêu (chỉ Linux + Wayland, đọc bộ nhớ game)
+Mở Atlas (World) rồi bấm phím tắt: app đọc danh sách node Atlas **từ bộ nhớ game** (chỉ đọc qua `/proc/<pid>/mem`, không ghi, không bấm hộ),
+khoanh tròn mục tiêu đang trong màn hình, mũi tên ở mép chỉ tới mục tiêu ngoài màn, kèm đường đi nét đứt qua các node và số map phải chạy
+(đường ngắn nhất tính từ các map đã chạy). Đọc được cả node còn sương mù, không cần soi tower. Kéo Atlas thì mũi tên chạy theo
+(đọc lại mỗi 0.25 s, ~20 ms/lần); bấm phím lần nữa để tắt, tự tắt sau 120 s hoặc khi đóng Atlas.
+
+**GGG cấm công cụ đọc bộ nhớ game – dùng là chấp nhận rủi ro bị khoá tài khoản.**
+
+- Cần gtk-layer-shell (overlay như tab Đồ rớt) và `grim` (chỉ để biết kích thước màn hình + ảnh kiểm tra); chạy lại `pipx install --force -e ~/Downloads/poe2-tools"[overlay]"` để có lệnh `poe2-atlas`.
+- poe2-tools phải chạy cùng user với game (Steam/Proton). `kernel.yama.ptrace_scope` mặc định 1 vẫn đọc được.
+- COSMIC Settings → Keyboard → Custom shortcuts: thêm phím với lệnh `~/.local/bin/poe2-atlas` (tab **Atlas** có nút Copy).
+- Loại mục tiêu (mỗi loại 1 công tắc + số mũi tên tối đa): Player Hideout, Precursor Tower (gồm Sinking Spire), Citadel, Breach (mặc định bật);
+  Castle, Boss pinnacle, Unique map, Merchant, Recruitment Outpost, Delirium, Grand Mirror, Ritual, Incursion, Expedition, Abyss, Essence, Map Boss (mặc định tắt).
+  Node đã chạy không được chỉ (trừ Hideout). Corruption không làm.
+- Nhận loại theo mã map (`MapPrecursorTower…`, `Conquerors_Castle_…`, `…Citadel`) và stat nội dung của node (`map_atlas_node_has_breach`…), không đoán từ ảnh.
+- Tab **Atlas** trên web: **Đọc Atlas ngay** (xem danh sách không cần overlay), số node mỗi loại, mục tiêu đang chỉ + số map phải chạy + nội dung.
+- Vòng tròn lệch so với icon node: mở "Chỉnh phép chiếu" (tỉ lệ, lệch ngang/dọc). Mỗi lần bấm phím app lưu `atlas-debug.jpg` (ảnh màn hình + vị trí node tính ra) để so.
+- Sau bản vá game offset có thể lệch: app báo lỗi rõ ("Không nhận ra node Atlas"…) chứ không chỉ bừa. Cách dò port từ POE2Radar (MIT, xem `THIRD_PARTY.md`), offset đo lại trên bản Steam 31/12/2026 – xem đầu file `poe2tools/atlas_mem.py`.
+- Test logic (không cần game): `python3 scripts/test_atlas.py`; có game đang mở Atlas thì thêm `--live`.
+
+### Radar (chỉ Linux + Wayland, đọc bộ nhớ game) – mọi mục mặc định TẮT
+Port từ POE2Radar. Chỉ đọc bộ nhớ, không ghi, không bấm phím hộ (không có auto-flask). **GGG cấm công cụ đọc bộ nhớ game – dùng là chấp nhận rủi ro bị khoá tài khoản.**
+- **Radar trên map lớn (Tab):** địa hình đi được, quái thường / magic / rare / unique, rương, cửa chuyển khu, POI,
+  NPC, người chơi, vật đánh dấu (waypoint, strongbox, shrine, ritual, expedition, abyss…). Bật từng loại.
+  Quái / rương / cửa chỉ có khi tới gần (server chưa gửi thứ ở xa). Muốn thấy cả chỗ chưa đi thì bật
+  **Mốc cả map**: phòng boss, lối ra/vào, checkpoint, abyss, supplies… đọc từ bố cục map client có sẵn khi vào khu vực.
+- **Cảnh báo quái nguy hiểm:** nhập mod (`Proximity, Aura+Cold`: phẩy = hoặc, `+` = có hết). Quái khớp mod được khoanh đỏ kèm tên mod.
+  Danh sách mod đã gặp trong khu vực hiện ra để bấm thêm.
+- **Thanh máu** trên đầu quái magic / rare / unique (chạy cả khi đóng map lớn).
+- **Giá từ bộ nhớ:** giá cạnh nhãn đồ rớt (thay cho chụp ảnh + OCR), lộ tên và giá unique chưa identify,
+  giá phần thưởng Ritual / War Spoils / War Provisions.
+- **League mechanic:**
+  - Currency Exchange: độ sâu sổ lệnh và số lượng "I Have" sẽ khớp được.
+  - Trial of the Sekhemas: chấm điểm phòng và lộ trình nên đi. Có 4 kiểu chấm điểm.
+  - Battlefield (Conquerors): gợi ý ô cho từng đội quân theo quân địch mỗi làn, chừa ô siege.
+  - Expedition: tìm chuỗi điểm đặt mìn (khoảng 3 giây, chạy nền), vẽ số thứ tự lên mặt đất, tránh remnant nguy hiểm.
+    Bạn chọn những remnant phải tránh; mặc định là No Leech và Cull.
+
+### Craft – ô đồ giữa tab Currency (chỉ Linux + Wayland, đọc bộ nhớ game) – chỉ chạy khi bấm
+Mở rương ở tab **Currency**, đặt đồ vào ô giữa (tablet: ô của tab **Fragment/Tablet**). Không có tab đó thì
+tool báo lỗi và không chạy. Nhập **mod mong muốn** (id mod của game, vd `IncreasedLife >= 100`; bấm "Đọc đồ trong ô"
+rồi "+ mong muốn" để lấy id), rồi bấm nút hoặc phím tắt `poe2-craft`:
+- **Bán tự động**: bạn tự đập như thường; trúng mod thì overlay phủ lên ô đồ, click không tới game.
+- **Tự động**: tool tự chuột phải vào currency rồi chuột trái vào đồ theo kịch bản
+  (`use Chaos Orb` · `stop if rarity=rare` · `goto 1 if !has Life`…), dừng khi trúng / hết currency / hết số lần.
+  Chuột ảo qua `/dev/uinput`. Đây là macro bấm hộ – GGG cấm, rủi ro khoá tài khoản cao hơn đọc bộ nhớ.
 
 ### Phiên farm
 - Bắt đầu/Dừng phiên, gắn nhãn chiến thuật. Số map và map/giờ lấy từ Client.txt.
@@ -132,6 +179,8 @@ Cách dùng: tắt game → nhập `Content.ggpk` (standalone, vd `/mnt/games/Pa
 | `flip_cache.json` | Kết quả quét Flip |
 | `flip_auto.json` | ETag poe.ninja gần nhất + các lần dữ liệu đổi (tự quét Flip) |
 | `icons/` | Icon poe.ninja + tỉ lệ ô đã dò (`layout.json`) |
+| `last-scans/` | 3 lần quét gần nhất (ảnh cả màn hình + kết quả từng ô), tắt được trong tab Đồ rớt |
+| `atlas-debug.jpg` | Ảnh kiểm tra phép chiếu Atlas lần bấm gần nhất (tắt được trong tab Atlas) |
 | `game-backup/` | Bản gốc file game trước khi patch |
 | `poe2-tools.log` | Log |
 
