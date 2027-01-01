@@ -140,6 +140,9 @@ Port từ POE2Radar. Chỉ đọc bộ nhớ, không ghi, không bấm phím h�
   NPC, người chơi, vật đánh dấu (waypoint, strongbox, shrine, ritual, expedition, abyss…). Bật từng loại.
   Quái / rương / cửa chỉ có khi tới gần (server chưa gửi thứ ở xa). Muốn thấy cả chỗ chưa đi thì bật
   **Mốc cả map**: phòng boss, lối ra/vào, checkpoint, abyss, supplies… đọc từ bố cục map client có sẵn khi vào khu vực.
+- **Ẩn content đã ăn xong** (bật sẵn): altar Ritual đã làm, shrine đã ăn, strongbox / rương đã mở biến khỏi radar.
+  Game chỉ cho biết trạng thái khi bạn đứng gần, nên app ghi nhớ chỗ đã xong theo từng lần vào map (8 map gần nhất) –
+  đi xa vẫn ẩn. Content ăn trước khi bật app (hoặc trước khi khởi động lại app) sẽ hiện lại tới khi bạn đi ngang qua.
 - **Cảnh báo quái nguy hiểm:** nhập mod (`Proximity, Aura+Cold`: phẩy = hoặc, `+` = có hết). Quái khớp mod được khoanh đỏ kèm tên mod.
   Danh sách mod đã gặp trong khu vực hiện ra để bấm thêm.
 - **Thanh máu** trên đầu quái magic / rare / unique (chạy cả khi đóng map lớn).

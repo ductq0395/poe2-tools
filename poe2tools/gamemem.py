@@ -33,6 +33,15 @@ class GameMemError(RuntimeError):
     pass
 
 
+SAFE_ZONE = re.compile(r"Hideout.*|(C_)?G\d+_town|G_Endgame_Town|P\d+_Town", re.I)
+
+
+def is_safe_zone(code: str) -> bool:
+    """Hideout / town (mã lấy từ Client.txt: HideoutDreadnought, G1_town, C_G1_town, G_Endgame_Town, P1_Town…).
+    Không tính Delirium_Act1Town (khu đánh nhau)."""
+    return bool(SAFE_ZONE.fullmatch(code))
+
+
 def find_pid() -> int | None:
     return procmem.find_pid()
 
@@ -48,6 +57,7 @@ class GameMem:
         self.pid = None
         self.proc = None
         self.slot = 0
+        self._retry_at = 0.0
 
     # ---- đọc thô
     def rd(self, a: int, n: int) -> bytes:
@@ -105,12 +115,17 @@ class GameMem:
 
     # ---- mở game
     def attach(self):
+        # đã mở và game còn sống: không quét lại /proc (quét ~600 tiến trình mỗi vòng làm game giật)
+        if self.proc is not None and self.proc.alive():
+            return
+        now = time.monotonic()
+        if now < self._retry_at:
+            raise GameMemError("Game chưa chạy (không thấy PathOfExile.exe)")
         pid = find_pid()
         if pid is None:
             self.close()
+            self._retry_at = now + 3            # game chưa bật: 3 giây mới tìm lại
             raise GameMemError("Game chưa chạy (không thấy PathOfExile.exe)")
-        if pid == self.pid and self.proc is not None:
-            return
         self.close()
         try:
             self.proc = procmem.open_game(pid)
@@ -204,6 +219,7 @@ LIFE_HEALTH, LIFE_MANA, LIFE_ES = 0x1B0, 0x208, 0x248
 VITAL_MAX, VITAL_CUR = 0x2C, 0x30
 POSITIONED_REACTION = 0x1E0
 CHEST_OPENED = 0x168
+SHRINE_TAKEN = 0x24          # component Shrine: 1 = đã ăn (như ExileApi PoE1; đo lại trên PoE2 1/2027)
 ICON_DONE = 0x10
 PLAYER_NAME, PLAYER_LEVEL = 0x1B0, 0x204
 
@@ -338,6 +354,14 @@ class GameReader(GameMem):
     def chest_opened(self, e: Entity) -> bool:
         c = self.component(e.addr, "Chest")
         return bool(c) and self.u8(c + CHEST_OPENED) != 0
+
+    def shrine_taken(self, e: Entity) -> bool:
+        s = self.component(e.addr, "Shrine")
+        return bool(s) and self.u8(s + SHRINE_TAKEN) != 0
+
+    def content_done(self, e: Entity) -> bool:
+        """Content đã ăn: icon minimap mờ (altar Ritual xong…), rương / strongbox đã mở, shrine đã ăn."""
+        return self.icon(e)[1] or self.chest_opened(e) or self.shrine_taken(e)
 
 
 # ---------------- map lớn / minimap, địa hình ----------------

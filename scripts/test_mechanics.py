@@ -92,3 +92,45 @@ d = loot.slot_value({"rarity": 0, "art": "", "name": "Divine Orb", "stack": 52},
 assert d and abs(d[3] - 52) < 1e-6, d
 assert loot.slot_value({"rarity": 2, "art": "", "name": "Tyrant Blade", "stack": 1}, book, uni, 100) is None
 print("TẤT CẢ OK (4)")
+
+# ---- Radar: ẩn content đã ăn (nhớ theo lần vào map) ----
+from poe2tools import radar as rd
+
+
+class FakeReader:
+    def __init__(self, ents, done):
+        self.ents, self.done = ents, done
+
+    def entities(self, area):
+        return self.ents
+
+    def content_done(self, e):
+        return e.meta in self.done
+
+
+altar = NS(meta="Metadata/Terrain/Leagues/Ritual/RitualRuneInteractable", grid=(1173.0, 2090.0), category="object")
+shrine = NS(meta="Metadata/Shrines/Shrine", grid=(1164.0, 2115.0), category="object")
+fr = FakeReader([altar, shrine], {altar.meta, shrine.meta})
+area = {"area": 1, "seq": 7}
+spots = rd.done_spots(fr, area)
+assert sorted(l for l, _g in spots) == ["Ritual", "Shrine"], spots
+assert rd.is_done(spots, "Ritual", (1173, 2089)) and not rd.is_done(spots, "Ritual", (1332, 991))
+fr.ents = []                                                    # đi xa: entity biến mất nhưng vẫn nhớ
+assert rd.is_done(rd.done_spots(fr, area), "Shrine", (1160, 2110))
+assert rd.done_spots(fr, {"area": 1, "seq": 8}) == []          # vào map mới: quên
+assert rd.default_show()["hide_done"] and not rd.default_show()["monsters"]
+print("TẤT CẢ OK (5)")
+
+# ---- Hideout / town: không vẽ radar, nhãn đồ rớt ----
+from poe2tools.gamemem import is_safe_zone
+assert is_safe_zone("HideoutDreadnought") and is_safe_zone("G1_town") and is_safe_zone("G_Endgame_Town")
+assert is_safe_zone("C_G2_town") and is_safe_zone("P3_Town")
+assert not is_safe_zone("MapGrimhaven") and not is_safe_zone("MapMothersoul_Female") and not is_safe_zone("Delirium_Act1Town")
+print("TẤT CẢ OK (6)")
+
+# ---- Vật đánh dấu: bỏ daemon / quái (buff shrine gắn vào người, quái Ritual) ----
+assert rd.watched("Metadata/Shrines/Shrine")[0] == "Shrine"
+assert rd.watched("Metadata/Monsters/Daemon/Shrines/ShrineColdDaemonPlayer") is None
+assert rd.watched("Metadata/Monsters/LeagueRitual/Daemons/BloodWave") is None
+assert rd.watched("Metadata/Terrain/Leagues/Ritual/RitualRuneInteractable")[0] == "Ritual"
+print("TẤT CẢ OK (7)")

@@ -19,7 +19,7 @@ from pathlib import Path
 import struct
 
 from . import landmarks as landmarks_mod
-from .gamemem import IGS_CAMERA, WORLD_TO_GRID, GameMemError, WorldReader
+from .gamemem import IGS_CAMERA, WORLD_TO_GRID, GameMemError, WorldReader, is_safe_zone
 
 log = logging.getLogger("poe2tools.radar")
 
@@ -38,6 +38,7 @@ SHOW = {
     "npcs":       "NPC",
     "players":    "Người chơi khác",
     "watched":    "Vật đánh dấu: waypoint, checkpoint, strongbox, shrine, ritual, expedition, abyss…",
+    "hide_done":  "Ẩn content đã ăn xong (altar Ritual, shrine, strongbox…) – nhớ theo từng map, cả khi đã đi xa",
     "threats":    "Quái có mod nguy hiểm (theo danh sách mod bạn nhập)",
     "hpbars":     "Thanh máu trên đầu quái magic / rare / unique (cả khi đóng map)",
 }
@@ -60,6 +61,14 @@ WATCHED = [
 ]
 
 
+def watched(meta: str):
+    """(nhãn, màu) nếu entity là vật đánh dấu. Bỏ quái / daemon: buff shrine gắn vào nhân vật
+    (Monsters/Daemon/Shrines/ShrineColdDaemonPlayer), quái của Ritual (Monsters/LeagueRitual/…) – không thì nhãn chạy theo người."""
+    if "/Monsters/" in meta or "/Daemon" in meta:
+        return None
+    return next(((lab, col) for pat, lab, col in WATCHED if pat in meta), None)
+
+
 def threat_rules(text: str) -> list[list[str]]:
     """"Aura+Cold, Proximity" → [["aura", "cold"], ["proximity"]]: dấu phẩy = hoặc, dấu + = phải có hết."""
     return [[t.strip().lower() for t in alt.split("+") if t.strip()] for alt in (text or "").split(",") if alt.strip()]
@@ -75,7 +84,37 @@ RARITY_COLOR = {0: "#e05050", 1: "#6aa0ff", 2: "#ffe14a", 3: "#ff8c1a"}
 
 
 def default_show() -> dict:
-    return {k: False for k in SHOW}
+    return {k: k == "hide_done" for k in SHOW}         # chỉ "ẩn content đã xong" bật sẵn
+
+
+# nhãn mốc (landmarks) ↔ nhãn vật đánh dấu cùng một loại content
+SAME_KIND = {"Abyss Crack": "Abyss"}
+DONE_RADIUS = 40            # ô lưới: mốc cách chỗ đã xong ít hơn thế thì coi là cùng một content
+DONE_KEEP = 8               # nhớ chỗ đã xong của ngần này lần vào map gần nhất
+
+
+def done_spots(reader, a: dict) -> list:
+    """[(nhãn, ô)] content đã ăn trong lần vào map này. Entity chỉ có khi đứng gần nên phải nhớ lại."""
+    key = (a["area"], a["seq"])
+    book = reader.__dict__.setdefault("_done", {})
+    spots = book.setdefault(key, [])
+    while len(book) > DONE_KEEP:
+        book.pop(next(iter(book)))
+    for e in reader.entities(a["area"]):
+        if e.category in ("monster", "player"):
+            continue
+        lab = (watched(e.meta) or (None,))[0]
+        if lab in (None, "Waypoint", "Checkpoint", "Stash") or not reader.content_done(e):
+            continue
+        lab, g = SAME_KIND.get(lab, lab), (int(e.grid[0]), int(e.grid[1]))
+        if not any(l == lab and abs(sg[0] - g[0]) + abs(sg[1] - g[1]) < 10 for l, sg in spots):
+            spots.append((lab, g))
+    return spots
+
+
+def is_done(spots, label: str, g) -> bool:
+    label = SAME_KIND.get(label, label)
+    return any(l == label and abs(sg[0] - g[0]) + abs(sg[1] - g[1]) < DONE_RADIUS for l, sg in spots)
 
 
 def project(g, player, z, pz, center, scale):
@@ -107,6 +146,8 @@ def build(reader: WorldReader, show: dict, w: int, h: int, seconds: float, threa
           seen_mods: dict | None = None) -> dict | None:
     """Tin nhắn overlay lớp radar, None khi map lớn đóng / không ở trong game."""
     a = reader.area()
+    if is_safe_zone(a["code"]):                     # hideout / town: không vẽ gì
+        return {"empty": True, "map": False, "safe": True}
     if seen_mods is not None and getattr(reader, "_mods_seq", None) != (a["area"], a["seq"]):
         seen_mods.clear()                           # mod đã gặp tính theo từng khu vực
         reader._mods_seq = (a["area"], a["seq"])
@@ -139,6 +180,7 @@ def build(reader: WorldReader, show: dict, w: int, h: int, seconds: float, threa
                             "matrix": [s * COS, -s * SIN, -s * COS, -s * SIN,
                                        center[0] - s * COS * (pg[0] - pg[1]), center[1] + s * SIN * (pg[0] + pg[1])]}
     marked = []                         # (nhãn, ô) đã vẽ làm mốc → "vật đánh dấu" trùng chỗ thì bỏ
+    spots = done_spots(reader, a) if show.get("hide_done") and m is not None else []
     if show.get("landmarks") and m is not None:
         key = (a["area"], a["seq"])
         cache = getattr(reader, "_landmarks", None)
@@ -146,10 +188,12 @@ def build(reader: WorldReader, show: dict, w: int, h: int, seconds: float, threa
             cache = reader._landmarks = (key, landmarks_mod.read(reader, a, reader.terrain(a)))
         for lm in cache[1] + landmarks_mod.league_objects(reader.entities(a["area"])):
             marked.append((lm["label"], lm["grid"]))
+            if is_done(spots, lm["label"], lm["grid"]):
+                continue
             x, y = project(lm["grid"], pg, pw[2], pw[2], center, scale)
             if -50 < x < w + 50 and -50 < y < h + 50:
                 msg["dots"].append([round(x, 1), round(y, 1), 9, lm["color"], 2, lm["label"]])
-    want = {k for k, v in show.items() if v and k not in ("terrain", "hpbars", "landmarks")}
+    want = {k for k, v in show.items() if v and k not in ("terrain", "hpbars", "landmarks", "hide_done")}
     rules = threat_rules(threats) if "threats" in want else []
     if want or cam:
         for e in reader.entities(a["area"]):
@@ -195,14 +239,13 @@ def build(reader: WorldReader, show: dict, w: int, h: int, seconds: float, threa
             elif c == "player" and "players" in want:
                 dot = [5, "#a0ffa0", 2, None]
             if dot is None and "watched" in want and c not in ("monster", "player"):
-                for pat, lab, col in WATCHED:
-                    if pat in e.meta:
-                        poi, done = reader.icon(e)
-                        g = e.grid
-                        dup = any(l == lab and abs(mg[0] - g[0]) + abs(mg[1] - g[1]) < 15 for l, mg in marked)
-                        if not done and not dup and not (c == "chest" and reader.chest_opened(e)):
-                            dot = [7, col, 2, lab]
-                        break
+                hit = watched(e.meta)
+                if hit:
+                    lab, col = hit
+                    g = e.grid
+                    dup = any(l == lab and abs(mg[0] - g[0]) + abs(mg[1] - g[1]) < 15 for l, mg in marked)
+                    if not dup and not reader.content_done(e):       # icon mờ / rương mở / shrine đã ăn
+                        dot = [7, col, 2, lab]
             if dot is None and "pois" in want and c not in ("monster", "player"):
                 poi, done = reader.icon(e)
                 if poi and not done:
@@ -259,7 +302,7 @@ class Radar:
                 await asyncio.sleep(2)
             if msg is None or msg.get("empty"):
                 self._hide()
-                self.status = ("lỗi" if self.error else
+                self.status = ("lỗi" if self.error else "đang ở hideout / town – không vẽ" if msg and msg.get("safe") else
                                "map lớn đang mở, chưa có gì trong tầm để vẽ (bật Địa hình để thấy bản đồ)"
                                if msg and msg.get("map") else "chờ mở map lớn (Tab)")
             else:

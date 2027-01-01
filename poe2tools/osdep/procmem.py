@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 from pathlib import Path
 
 from . import IS_WIN
@@ -44,6 +45,9 @@ class _LinuxProc:
                     base = a
                 if base is not None and base < a < base + 0x10000000 and "x" in parts[1]:
                     self.exec_regions.append((a, b))
+
+    def alive(self) -> bool:
+        return self.fd is not None and os.path.exists(f"/proc/{self.pid}")
 
     def read(self, a: int, n: int) -> bytes:
         try:
@@ -125,6 +129,7 @@ if IS_WIN:
     _Close = _fn("CloseHandle", W.BOOL, ctypes.c_void_p)
     _RPM = _fn("ReadProcessMemory", W.BOOL, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t,
                ctypes.POINTER(ctypes.c_size_t))
+    _ExitCode = _fn("GetExitCodeProcess", W.BOOL, ctypes.c_void_p, ctypes.POINTER(W.DWORD))
     _VQ = _fn("VirtualQueryEx", ctypes.c_size_t, ctypes.c_void_p, ctypes.c_void_p,
               ctypes.POINTER(MEMORY_BASIC_INFORMATION), ctypes.c_size_t)
 
@@ -185,6 +190,10 @@ class _WinProc:
         self.close()
         raise ProcError("Không thấy module PathOfExile*.exe trong tiến trình game")
 
+    def alive(self) -> bool:
+        code = W.DWORD(0)
+        return bool(self.h) and bool(_ExitCode(self.h, ctypes.byref(code))) and code.value == 259    # STILL_ACTIVE
+
     def read(self, a: int, n: int) -> bytes:
         if n <= 0 or a <= 0 or self.h is None:
             return b""
@@ -205,8 +214,20 @@ class _WinProc:
 
 
 # ============================================================ chung
+_last = {"pid": None, "at": 0.0}
+
+
 def find_pid() -> int | None:
-    return _win_find_pid() if IS_WIN else _linux_find_pid()
+    """Nhớ kết quả: tiến trình cũ còn sống thì không quét lại (quét cả danh sách tiến trình tốn ~5 ms)."""
+    now = time.monotonic()
+    pid = _last["pid"]
+    if pid is not None and (now - _last["at"] < 2 or (not IS_WIN and os.path.exists(f"/proc/{pid}"))):
+        return pid
+    if pid is None and now - _last["at"] < 2:
+        return None
+    pid = _win_find_pid() if IS_WIN else _linux_find_pid()
+    _last.update(pid=pid, at=now)
+    return pid
 
 
 def game_running() -> bool:

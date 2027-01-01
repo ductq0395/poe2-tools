@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import struct
 
-from .gamemem import IGS_CAMERA, FullReader, GameMemError
+from .gamemem import IGS_CAMERA, FullReader, GameMemError, is_safe_zone
 from .ground import PriceBook, money, price_text
 
 log = logging.getLogger("poe2tools.loot")
@@ -106,6 +106,9 @@ def build(reader: FullReader, book: PriceBook, w: int, h: int, cfg, seconds: flo
           ex_rate: float = 0, rewards: bool = False) -> tuple[dict | None, list]:
     a = reader.area()
     tags, found = [], []
+    safe = is_safe_zone(a["code"])              # hideout / town: bỏ nhãn đồ rớt (giá hòm đồ vẫn chạy riêng)
+    if safe:
+        uniques = None
     if rewards:
         for r in reader.reward_tiles(a["igs"], w, h):
             text, div = value_of(r, book, uniques or {}, ex_rate)
@@ -139,7 +142,7 @@ def build(reader: FullReader, book: PriceBook, w: int, h: int, cfg, seconds: flo
             if 0 < sx < w and 0 < sy < h:
                 tags.append([sx, sy - 40, text, div >= cfg.ground_hot_div, 15])
                 found.append({"name": ident["name"], "text": text, "hot": div >= cfg.ground_hot_div})
-    for el, first, second in reader.ground_labels(a["igs"]) if cfg.loot_on else []:
+    for el, first, second in reader.ground_labels(a["igs"]) if cfg.loot_on and not safe else []:
         hit = book.lookup(first, second, guess=cfg.ground_guess)
         if not hit:
             continue
