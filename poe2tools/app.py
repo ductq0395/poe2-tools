@@ -16,6 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from . import config as cfgmod
 from . import atlas, craft, flip, ground, loot, mechanics, radar
 from .db import DB
+from .osdep import IS_WIN, hotkeys, screen
 from .gamelog import LogReader, candidates, filter_status, find_log
 from .prices import Prices, pick_league
 
@@ -116,8 +117,11 @@ async def flip_auto_loop():
 def screen_size() -> tuple[int, int]:
     """(rộng, cao) màn hình theo pixel ảnh chụp – chụp 1 lần rồi nhớ (overlay quy đổi sang pixel logic)."""
     if "screen" not in state:
-        img = ground.capture()
-        state["screen"] = (img.shape[1], img.shape[0])
+        size = screen.size()                # Windows hỏi thẳng hệ thống; Linux chụp 1 lần
+        if size is None:
+            img = ground.capture()
+            size = (img.shape[1], img.shape[0])
+        state["screen"] = size
     return state["screen"]
 
 
@@ -140,7 +144,9 @@ async def lifespan(app: FastAPI):
     task = asyncio.create_task(log_loop())
     flip_task = asyncio.create_task(flip_auto_loop())
     league_task = asyncio.create_task(league_loop())
+    apply_hotkeys()
     yield
+    hotkeys.stop()
     task.cancel()
     flip_task.cancel()
     league_task.cancel()
@@ -176,9 +182,27 @@ def _need_league():
 
 
 # ---------------- config ----------------
+def apply_hotkeys():
+    """Windows: đăng ký phím tắt toàn cục theo config (gọi lại khi đổi phím). Linux: không làm gì."""
+    if not IS_WIN:
+        return
+    loop, c = asyncio.get_running_loop(), cfg()
+
+    def fire(endpoint):
+        async def run():
+            try:
+                await endpoint()
+            except HTTPException as e:
+                state["ground"]._status(cfg(), f"Lỗi: {e.detail}")
+        return lambda: loop.call_soon_threadsafe(lambda: asyncio.ensure_future(run()))
+
+    state["hotkey_errors"] = hotkeys.start({c.win_key_scan: fire(ground_scan), c.win_key_atlas: fire(atlas_scan),
+                                            c.win_key_craft: fire(craft_toggle)})
+
+
 @app.get("/api/config")
 async def get_config():
-    return cfg().public()
+    return {**cfg().public(), "_platform": sys.platform, "_hotkey_errors": state.get("hotkey_errors", [])}
 
 
 @app.post("/api/config")
@@ -188,7 +212,9 @@ async def set_config(body: dict):
         if hasattr(c, k):
             setattr(c, k, v)
     cfgmod.save(c)
-    return c.public()
+    if any(k.startswith("win_key_") for k in body):
+        apply_hotkeys()
+    return {**c.public(), "_platform": sys.platform, "_hotkey_errors": state.get("hotkey_errors", [])}
 
 
 @app.get("/api/league/status")

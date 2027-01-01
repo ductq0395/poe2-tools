@@ -781,13 +781,8 @@ class Backup:
 
 # ----------------------------------------------------------------------------- main entry
 def game_running() -> bool:
-    for p in Path("/proc").glob("[0-9]*/comm"):
-        try:
-            if p.read_text().strip().lower().startswith("pathofexile"):
-                return True
-        except OSError:
-            pass
-    return False
+    from .osdep import procmem
+    return procmem.game_running()
 
 
 def open_store(path: Path, writable: bool):

@@ -1,11 +1,10 @@
-"""Chuột ảo qua /dev/uinput (chỉ dùng cho craft tự động – mặc định tắt).
+"""Chuột ảo qua /dev/uinput – bản Linux của osdep/mouse.py (chỉ dùng cho craft tự động – mặc định tắt).
 
 Thiết bị con trỏ tuyệt đối (như chuột ảo của máy ảo): toạ độ = pixel màn hình (cả bố cục, scale 100%).
 Không cần thư viện ngoài: ioctl kiểu cũ của uinput (uinput_user_dev). Cần quyền ghi /dev/uinput.
 """
 from __future__ import annotations
 
-import fcntl
 import os
 import struct
 import time
@@ -19,12 +18,13 @@ INPUT_PROP_POINTER = 0
 BUTTONS = {"left": BTN_LEFT, "right": BTN_RIGHT}
 
 
-class InputError(Exception):
-    pass
+from .osdep.mouse import InputError
 
 
 class VirtualMouse:
     def __init__(self, width: int, height: int, path: str = "/dev/uinput"):
+        global fcntl
+        import fcntl                # chỉ có trên Linux/Unix
         try:
             self.fd = os.open(path, os.O_WRONLY | os.O_NONBLOCK)
         except OSError as e:

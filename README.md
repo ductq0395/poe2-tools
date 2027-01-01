@@ -33,10 +33,10 @@ py -m pip install --user pipx
 py -m pipx ensurepath
 # → đóng PowerShell, mở lại
 
-# 3. Tải và cài poe2-tools
+# 3. Tải và cài poe2-tools (kèm [overlay] để có giá đồ rớt, Atlas, radar, craft)
 cd $HOME
 git clone https://github.com/ductq0395/poe2-tools.git
-pipx install -e .\poe2-tools
+pipx install -e ".\poe2-tools[overlay]"
 
 # 4. Chạy
 poe2-tools
@@ -53,6 +53,27 @@ poe2-tools
 - Repo đang để riêng tư: người khác cần được thêm làm collaborator (hoặc mở public) mới `git clone` được.
 - `Client.txt` và `My Games\Path of Exile 2` được tự tìm ở `C:\Program Files (x86)\Grinding Gear Games\Path of Exile 2\…`, `C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2\…` và `%USERPROFILE%\Documents\My Games\Path of Exile 2`. Cài ở chỗ khác thì nhập trong **Cài đặt**.
 - **Patch game**: đường dẫn kiểu `C:\Program Files (x86)\Grinding Gear Games\Path of Exile 2\Content.ggpk`; `pyooz` có sẵn bản cho Windows.
+- **Overlay (Đồ rớt, Atlas, Radar, Giá từ bộ nhớ, Craft)** cần extra `[overlay]` (thêm `pycairo`, `mss`). Đã cài bản thường thì: `pipx install -e --force ".\poe2-tools[overlay]"`.
+  - Game để **Windowed Fullscreen** (hoặc Windowed): Fullscreen độc quyền che mất overlay.
+  - Game chạy quyền Administrator thì poe2-tools cũng phải chạy quyền Administrator (không thì không đọc được bộ nhớ, không gửi được chuột).
+  - Phím tắt có sẵn trong app (không cần gán trong hệ điều hành): **Ctrl+Shift+D** quét giá đồ rớt, **Ctrl+Shift+A** chỉ đường Atlas,
+    **Ctrl+Shift+C** craft. Đổi/tắt trong **Cài đặt**; phím bị app khác giữ thì báo đỏ ngay dưới ô.
+  - Chỉ dùng màn hình chính. Chưa thử trên máy Windows thật – gặp lỗi gửi log `%USERPROFILE%\.config\poe2-tools\poe2-tools.log`.
+
+### Một repo cho cả Linux và Windows
+
+Cùng một nhánh `main`; phần phụ thuộc hệ điều hành gom trong `poe2tools/osdep/` và chọn theo `sys.platform` lúc chạy:
+
+| | Linux | Windows |
+|---|---|---|
+| Đọc bộ nhớ game (`osdep/procmem.py`) | `/proc/<pid>/mem` | `ReadProcessMemory` |
+| Overlay | `overlay.py` (GTK layer-shell) | `overlay_win.py` (cửa sổ layered) |
+| Phần vẽ overlay | `overlay_draw.py` (pycairo, dùng chung) | như Linux |
+| Chụp màn hình (`osdep/screen.py`) | `grim` | `mss` |
+| Chuột cho craft (`osdep/mouse.py`) | `/dev/uinput` (`inputdev.py`) | `SendInput` |
+| Phím tắt | gán trong desktop → `poe2-scan` / `poe2-atlas` / `poe2-craft` | `osdep/hotkeys.py` (RegisterHotKey, trong app) |
+
+Code tính năng (Atlas, radar, giá, craft…) dùng chung; sửa một chỗ là cả hai bản cùng có. Đừng `import` thư viện chỉ-Linux (fcntl, gi…) ở đầu file dùng chung.
 
 Lần đầu: không cần chọn league – "Tự chuyển sang league thử thách mới nhất" bật sẵn, app hỏi poe.ninja mỗi 10–60 phút và tự đổi khi có league mới (vd `Conquerors of Wraeclast` từ 1.0). Muốn cố định league: tab **Cài đặt** → "Lấy list" → chọn league (tự tắt "Tự chuyển") → Lưu. League đã kết thúc hiện "⚠ league đã kết thúc" cạnh tên league ở thanh trên.
 
@@ -73,7 +94,7 @@ Lần đầu: không cần chọn league – "Tự chuyển sang league thử th
 - So giá mỗi món qua cặp **chaos** và cặp **divine** trên Currency Exchange; gợi ý 2 lệnh tỉ lệ số nguyên và lời ước tính theo vốn. Khối lượng tính bằng div/ngày. Không quét lại trong 25 phút. Không tự đặt lệnh.
 - **Tự quét** (ô "Tự quét [30] phút", 0 = tắt): dữ liệu cũ hơn N phút thì hỏi poe.ninja (ETag); có dữ liệu mới thì quét, chưa có thì 5 phút sau hỏi lại, cũ quá 60 phút thì quét luôn. Các lần dữ liệu đổi ghi trong `flip_auto.json`.
 
-### Đồ rớt (chỉ Linux + Wayland)
+### Đồ rớt (Linux + Wayland, hoặc Windows)
 Bấm phím tắt trong game: chụp màn hình 1 lần → OCR tên đồ → vẽ giá cạnh từng món. Không đọc bộ nhớ game, không gửi phím/chuột.
 
 ```fish
@@ -92,8 +113,8 @@ pkill -f 'bin/python.*poe2-tools'; poe2-tools
 - Unique chưa identify chỉ có tên base → `?` + khoảng giá; đồ trắng cùng base cũng hiện như vậy. Không có giá đồ rare.
 - Chụp bằng `grim` (COSMIC cần ≥ 1.5), dự phòng `cosmic-screenshot`. Nhiều màn hình chưa hỗ trợ.
 
-### Atlas – chỉ hướng tới mục tiêu (chỉ Linux + Wayland, đọc bộ nhớ game)
-Mở Atlas (World) rồi bấm phím tắt: app đọc danh sách node Atlas **từ bộ nhớ game** (chỉ đọc qua `/proc/<pid>/mem`, không ghi, không bấm hộ),
+### Atlas – chỉ hướng tới mục tiêu (Linux + Wayland hoặc Windows, đọc bộ nhớ game)
+Mở Atlas (World) rồi bấm phím tắt: app đọc danh sách node Atlas **từ bộ nhớ game** (chỉ đọc qua `/proc/<pid>/mem` hoặc `ReadProcessMemory` trên Windows, không ghi, không bấm hộ),
 khoanh tròn mục tiêu đang trong màn hình, mũi tên ở mép chỉ tới mục tiêu ngoài màn, kèm đường đi nét đứt qua các node và số map phải chạy
 (đường ngắn nhất tính từ các map đã chạy). Đọc được cả node còn sương mù, không cần soi tower. Kéo Atlas thì mũi tên chạy theo
 (đọc lại mỗi 0.25 s, ~20 ms/lần); bấm phím lần nữa để tắt, tự tắt sau 120 s hoặc khi đóng Atlas.
@@ -113,7 +134,7 @@ khoanh tròn mục tiêu đang trong màn hình, mũi tên ở mép chỉ tới 
 - Sau bản vá game offset có thể lệch: app báo lỗi rõ ("Không nhận ra node Atlas"…) chứ không chỉ bừa. Cách dò port từ POE2Radar (MIT, xem `THIRD_PARTY.md`), offset đo lại trên bản Steam 31/12/2026 – xem đầu file `poe2tools/atlas_mem.py`.
 - Test logic (không cần game): `python3 scripts/test_atlas.py`; có game đang mở Atlas thì thêm `--live`.
 
-### Radar (chỉ Linux + Wayland, đọc bộ nhớ game) – mọi mục mặc định TẮT
+### Radar (Linux + Wayland hoặc Windows, đọc bộ nhớ game) – mọi mục mặc định TẮT
 Port từ POE2Radar. Chỉ đọc bộ nhớ, không ghi, không bấm phím hộ (không có auto-flask). **GGG cấm công cụ đọc bộ nhớ game – dùng là chấp nhận rủi ro bị khoá tài khoản.**
 - **Radar trên map lớn (Tab):** địa hình đi được, quái thường / magic / rare / unique, rương, cửa chuyển khu, POI,
   NPC, người chơi, vật đánh dấu (waypoint, strongbox, shrine, ritual, expedition, abyss…). Bật từng loại.
@@ -132,7 +153,7 @@ Port từ POE2Radar. Chỉ đọc bộ nhớ, không ghi, không bấm phím h�
   - Expedition: tìm chuỗi điểm đặt mìn (khoảng 3 giây, chạy nền), vẽ số thứ tự lên mặt đất, tránh remnant nguy hiểm.
     Bạn chọn những remnant phải tránh; mặc định là No Leech và Cull.
 
-### Craft – ô đồ giữa tab Currency (chỉ Linux + Wayland, đọc bộ nhớ game) – chỉ chạy khi bấm
+### Craft – ô đồ giữa tab Currency (Linux + Wayland hoặc Windows, đọc bộ nhớ game) – chỉ chạy khi bấm
 Mở rương ở tab **Currency**, đặt đồ vào ô giữa (tablet: ô của tab **Fragment/Tablet**). Không có tab đó thì
 tool báo lỗi và không chạy. Nhập **mod mong muốn** (id mod của game, vd `IncreasedLife >= 100`; bấm "Đọc đồ trong ô"
 rồi "+ mong muốn" để lấy id), rồi bấm nút hoặc phím tắt `poe2-craft`:

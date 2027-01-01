@@ -1,4 +1,4 @@
-"""Lệnh gán vào phím tắt của COSMIC; server chưa chạy thì bật lên.
+"""Lệnh gán vào phím tắt của COSMIC; server chưa chạy thì bật lên (Windows có phím tắt sẵn trong app, xem config win_key_*).
   poe2-scan  – quét giá đồ rớt 1 lần
   poe2-atlas – bật/tắt chỉ đường trên Atlas (đọc bộ nhớ game)
   poe2-craft – bật/tắt craft trên ô đồ tab Currency (Fragment/Tablet cho tablet)"""
@@ -20,7 +20,10 @@ TITLE = "PoE2 giá đồ rớt"
 
 def fail(msg: str):
     """Chạy từ phím tắt thì không có terminal → báo bằng thông báo desktop."""
-    if shutil.which("notify-send"):
+    if sys.platform == "win32":
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(None, msg, TITLE, 0x40)
+    elif shutil.which("notify-send"):
         subprocess.run(["notify-send", "-a", "poe2-tools", TITLE, msg], check=False)
     sys.exit(msg)
 
@@ -43,8 +46,10 @@ def trigger() -> bool:
 def main():
     if trigger():
         return
-    subprocess.Popen([sys.executable, "-m", "poe2tools.app"], start_new_session=True,
-                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    extra = {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS} if sys.platform == "win32" \
+        else {"start_new_session": True}
+    subprocess.Popen([sys.executable, "-m", "poe2tools.app"], stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **extra)
     for _ in range(40):
         time.sleep(0.25)
         if trigger():

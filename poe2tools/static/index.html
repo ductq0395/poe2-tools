@@ -359,6 +359,15 @@
       <label>File log của game (Client.txt) – để trống = tự tìm (vd /mnt/games/Path of Exile 2/logs/Client.txt)</label><input id="cLog" style="width:100%" placeholder="tự tìm">
       <label>Thư mục "My Games/Path of Exile 2" (tuổi loot filter) – để trống = tự tìm trong Proton</label><input id="cDocs" style="width:100%" placeholder="tự tìm">
       <label>Báo filter cũ sau (ngày)</label><input id="cFltDays" type="number" min="0" step="0.5">
+      <div id="winKeys" style="display:none;margin-top:10px">
+        <label>Phím tắt (Windows) – dạng ctrl+shift+d, alt+f5…; để trống = tắt</label>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <span>Quét giá đồ rớt <input id="cKeyScan" style="width:130px"></span>
+          <span>Chỉ đường Atlas <input id="cKeyAtlas" style="width:130px"></span>
+          <span>Craft <input id="cKeyCraft" style="width:130px"></span>
+        </div>
+        <div id="winKeyErr" class="err" style="font-size:12px"></div>
+      </div>
       <div style="margin-top:14px"><button class="btn gold" onclick="saveCfg()">Lưu</button> <span id="cfgMsg" class="muted"></span></div>
     </div>
   </section>
@@ -864,10 +873,16 @@ async function loadCfg() {
   CFG = await api("/api/config");
   $("cLeague").value = CFG.league || ""; $("cLeagueAuto").checked = CFG.league_auto !== false; $("cLog").value = CFG.client_log_path || ""; $("cDocs").value = CFG.poe_docs_path || "";
   $("cFltDays").value = CFG.filter_warn_days ?? 3; header();
+  const win = CFG._platform === "win32";
+  $("winKeys").style.display = win ? "" : "none";
+  if (win) { $("cKeyScan").value = CFG.win_key_scan || ""; $("cKeyAtlas").value = CFG.win_key_atlas || ""; $("cKeyCraft").value = CFG.win_key_craft || "";
+    $("winKeyErr").textContent = (CFG._hotkey_errors || []).join(" · "); }
 }
 async function saveCfg() {
   const body = { league: $("cLeague").value.trim(), league_auto: $("cLeagueAuto").checked, client_log_path: $("cLog").value.trim(), poe_docs_path: $("cDocs").value.trim(),
     filter_warn_days: +$("cFltDays").value || 3 };
+  if (CFG._platform === "win32") Object.assign(body, { win_key_scan: $("cKeyScan").value.trim().toLowerCase(),
+    win_key_atlas: $("cKeyAtlas").value.trim().toLowerCase(), win_key_craft: $("cKeyCraft").value.trim().toLowerCase() });
   try { await post("/api/config", body); $("cfgMsg").textContent = "Đã lưu."; PR = null; await loadCfg(); topbarLoad(); pLoad(); leagueStatus(true); } catch (e) { $("cfgMsg").textContent = e.message; }
 }
 async function loadLeagues() {

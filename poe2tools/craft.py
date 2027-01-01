@@ -5,7 +5,7 @@ Hai chế độ:
   vùng nuốt click lên ô đồ (overlay "block") → click tiếp không tới game, không lỡ tay đập mất mod ngon.
 - auto (tự động): tool tự chuột phải vào currency rồi chuột trái vào đồ theo kịch bản (như simulator
   Craft of Exile), dừng khi trúng mod / hết currency / hết số lần cho phép / bấm phím lần nữa.
-  Gửi chuột qua /dev/uinput (inputdev.py). GGG cấm macro nhiều hành động mỗi phím: rủi ro khoá tài khoản.
+  Gửi chuột qua osdep/mouse.py (Linux /dev/uinput, Windows SendInput). GGG cấm macro nhiều hành động mỗi phím: rủi ro khoá tài khoản.
 
 Không có tab Currency (hoặc Fragment/Tablet cho tablet) đang mở với đồ trong ô giữa → báo lỗi, không chạy.
 
@@ -34,7 +34,7 @@ import threading
 import time
 
 from .gamemem import FullReader, GameMemError
-from .inputdev import InputError, VirtualMouse
+from .osdep.mouse import InputError, VirtualMouse
 
 log = logging.getLogger("poe2tools.craft")
 

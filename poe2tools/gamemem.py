@@ -1,4 +1,4 @@
-"""Đọc trạng thái PoE2 từ bộ nhớ (chỉ ĐỌC qua /proc/<pid>/mem; không ghi, không bấm hộ).
+"""Đọc trạng thái PoE2 từ bộ nhớ (chỉ ĐỌC qua osdep/procmem: /proc/<pid>/mem hoặc ReadProcessMemory; không ghi, không bấm hộ).
 
 Port từ POE2Radar (MIT, xem THIRD_PARTY.md); offset đo lại trên bản Steam 31/12/2026, chỗ nào lệch thì ghi chú.
   GameStates (AOB) → InGameState: +0x290 AreaInstance, +0x308 UiRoot, +0x328 Camera
@@ -16,6 +16,8 @@ import struct
 import time
 from dataclasses import dataclass, field
 
+from .osdep import procmem
+
 GAME_EXE = "PathOfExile.exe"
 GAMESTATES_AOB = re.compile(rb"\x48\x39\x2D(....)\x0F\x85....\xB9....\xE8....\x48\x8B\xF8\x48\x89\x44\x24\x50", re.S)
 WORLD_TO_GRID = 250 / 23
@@ -32,17 +34,7 @@ class GameMemError(RuntimeError):
 
 
 def find_pid() -> int | None:
-    for d in os.listdir("/proc"):
-        if not d.isdigit():
-            continue
-        try:
-            with open(f"/proc/{d}/cmdline", "rb") as f:
-                exe = f.read().split(b"\0")[0]
-        except OSError:
-            continue
-        if exe.replace(b"\\", b"/").endswith(b"/" + GAME_EXE.encode()) or exe == GAME_EXE.encode():
-            return int(d)
-    return None
+    return procmem.find_pid()
 
 
 def canon(p: int) -> bool:
@@ -54,15 +46,12 @@ class GameMem:
 
     def __init__(self):
         self.pid = None
-        self.fd = None
+        self.proc = None
         self.slot = 0
 
     # ---- đọc thô
     def rd(self, a: int, n: int) -> bytes:
-        try:
-            return os.pread(self.fd, n, a)
-        except (OSError, OverflowError, ValueError):
-            return b""
+        return self.proc.read(a, n) if self.proc else b""
 
     def ptr(self, a: int) -> int:
         b = self.rd(a, 8)
@@ -120,24 +109,15 @@ class GameMem:
         if pid is None:
             self.close()
             raise GameMemError("Game chưa chạy (không thấy PathOfExile.exe)")
-        if pid == self.pid and self.fd is not None:
+        if pid == self.pid and self.proc is not None:
             return
         self.close()
         try:
-            self.fd = os.open(f"/proc/{pid}/mem", os.O_RDONLY)
-        except OSError as e:
-            raise GameMemError(f"Không mở được bộ nhớ game ({e.strerror}). Chạy poe2-tools cùng user với game; "
-                               "nếu vẫn lỗi: kernel.yama.ptrace_scope phải ≤ 1") from e
+            self.proc = procmem.open_game(pid)
+        except procmem.ProcError as e:
+            raise GameMemError(str(e)) from e
         self.pid = pid
-        base, regions = None, []
-        with open(f"/proc/{pid}/maps") as f:
-            for line in f:
-                parts = line.split()
-                a, b = (int(x, 16) for x in parts[0].split("-"))
-                if base is None and line.rstrip().endswith("/" + GAME_EXE):
-                    base = a
-                if base is not None and base < a < base + 0x10000000 and "x" in parts[1]:
-                    regions.append((a, b))
+        regions = self.proc.exec_regions
         for a, b in regions:
             for m in GAMESTATES_AOB.finditer(self.rd(a, b - a)):
                 slot = a + m.start() + 7 + struct.unpack("<i", m.group(1))[0]
@@ -165,9 +145,9 @@ class GameMem:
         raise GameMemError("Chưa vào game (không thấy InGameState)")
 
     def close(self):
-        if self.fd is not None:
-            os.close(self.fd)
-        self.fd = self.pid = None
+        if self.proc is not None:
+            self.proc.close()
+        self.proc = self.pid = None
         self.slot = 0
 
 

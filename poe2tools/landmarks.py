@@ -41,7 +41,7 @@ COLORS = {"Boss": "#ff4040", "Boss Room": "#ff4040", "Lối ra": "#c070ff", "L�
           "Breach": "#b46cff", "Delirium": "#d8d8e8", "Expedition": "#cc8833"}
 # entity nội dung league client biết sẵn trên cả map (vd 5 altar Ritual = RitualRuneObject): mẫu → nhãn
 LEAGUE_OBJECTS = [("/Leagues/Ritual/RitualRuneObject", "Ritual")]
-LEAGUE_SKIP = ("Light", "Effect", "Interactable")
+LEAGUE_SKIP = ("Light", "Effect", "Interactable", "BloodPool")     # BloodPool: vũng máu trang trí cạnh altar Ritual
 
 
 def league_objects(ents) -> list[dict]:

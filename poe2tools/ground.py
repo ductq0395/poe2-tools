@@ -23,10 +23,19 @@ from pathlib import Path
 
 from . import panels
 from .config import CONFIG_DIR
+from .osdep import IS_WIN, screen
 
 log = logging.getLogger("poe2tools.ground")
 SYSTEM_PYTHON = "/usr/bin/python3"
-OVERLAY = Path(__file__).with_name("overlay.py")
+OVERLAY = Path(__file__).with_name("overlay_win.py" if IS_WIN else "overlay.py")
+
+
+def overlay_cmd() -> list[str]:
+    """Linux: Python hệ thống (gi/cairo là gói pacman). Windows: chính Python của app (pycairo cài qua pip)."""
+    return [sys.executable if IS_WIN else SYSTEM_PYTHON, "-I", str(OVERLAY)]
+
+
+NO_WINDOW = {"creationflags": subprocess.CREATE_NO_WINDOW} if IS_WIN else {}
 TIERS = ("lesser", "greater", "perfect", "ancient")
 
 
@@ -181,26 +190,8 @@ def find_prices(lines, book, cfg):
 
 # ---------------- chụp màn hình ----------------
 def capture():
-    """Ảnh màn hình (BGR). COSMIC cần grim >= 1.5 (ext-image-copy-capture)."""
-    import cv2
-    errors = []
-    with tempfile.TemporaryDirectory(dir=os.environ.get("XDG_RUNTIME_DIR")) as tmp:
-        for cmd in (["grim", "-t", "ppm", f"{tmp}/a.ppm"],
-                    ["cosmic-screenshot", "--interactive=false", "--modal=false", "--notify=false", f"--save-dir={tmp}"]):
-            if not shutil.which(cmd[0]):
-                errors.append(f"{cmd[0]}: chưa cài")
-                continue
-            try:
-                r = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
-            except subprocess.TimeoutExpired:
-                errors.append(f"{cmd[0]}: quá 8 giây")
-                continue
-            files = os.listdir(tmp)
-            image = cv2.imread(os.path.join(tmp, files[0])) if files else None
-            if image is not None:
-                return image
-            errors.append(f"{cmd[0]}: {r.stderr.strip() or 'không có ảnh'}")
-    raise RuntimeError("Không chụp được màn hình – " + "; ".join(errors))
+    """Ảnh màn hình (BGR) – osdep/screen.py (Linux grim, Windows mss)."""
+    return screen.capture()
 
 
 DEBUG_DIR = CONFIG_DIR / "last-scans"
@@ -256,6 +247,10 @@ def _low_priority():
     # nice theo thread; các thread OCR tạo từ đây thừa hưởng → game được ưu tiên CPU
     if sys.platform == "linux":
         os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 10)
+    elif IS_WIN:
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        k32.SetThreadPriority(k32.GetCurrentThread(), -1)       # THREAD_PRIORITY_BELOW_NORMAL
 
 
 class GroundScanner:
@@ -273,8 +268,8 @@ class GroundScanner:
     # --- cửa sổ overlay
     def _send(self, **msg):
         if self._child is None or self._child.poll() is not None:
-            self._child = subprocess.Popen([SYSTEM_PYTHON, "-I", str(OVERLAY)], stdin=subprocess.PIPE,
-                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True)
+            self._child = subprocess.Popen(overlay_cmd(), stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                           stderr=subprocess.DEVNULL, text=True, encoding="utf-8", **NO_WINDOW)
         try:
             self._child.stdin.write(json.dumps(msg) + "\n")
             self._child.stdin.flush()
@@ -357,13 +352,17 @@ class GroundScanner:
 
 def problems() -> list[str]:
     """Những gì còn thiếu để quét được; rỗng = sẵn sàng."""
-    if sys.platform != "linux" or not os.environ.get("WAYLAND_DISPLAY"):
-        return ["Chỉ chạy trên Linux + Wayland, và poe2-tools phải được bật từ trong phiên desktop"]
-    out = [f"Thiếu thư viện Python {m}" for m in ("rapidocr_onnxruntime", "rapidfuzz") if not importlib.util.find_spec(m)]
-    if not shutil.which("grim") and not shutil.which("cosmic-screenshot"):
-        out.append("Thiếu grim")
+    if IS_WIN:
+        out = [f"Thiếu thư viện Python {m}" for m in ("rapidocr_onnxruntime", "rapidfuzz", "mss")
+               if not importlib.util.find_spec(m)]
+    elif sys.platform != "linux" or not os.environ.get("WAYLAND_DISPLAY"):
+        return ["Chỉ chạy trên Windows, hoặc Linux + Wayland (poe2-tools phải được bật từ trong phiên desktop)"]
+    else:
+        out = [f"Thiếu thư viện Python {m}" for m in ("rapidocr_onnxruntime", "rapidfuzz") if not importlib.util.find_spec(m)]
+        if not shutil.which("grim") and not shutil.which("cosmic-screenshot"):
+            out.append("Thiếu grim")
     try:
-        r = subprocess.run([SYSTEM_PYTHON, "-I", str(OVERLAY), "--check"], capture_output=True, text=True, timeout=10)
+        r = subprocess.run(overlay_cmd() + ["--check"], capture_output=True, text=True, timeout=10, **NO_WINDOW)
         if r.returncode:
             out.append("Overlay: " + (r.stderr.strip().splitlines() or ["lỗi không rõ"])[-1])
     except (OSError, subprocess.TimeoutExpired) as e:

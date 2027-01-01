@@ -11,6 +11,7 @@ import asyncio
 import logging
 import math
 import os
+import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -23,7 +24,7 @@ from .gamemem import IGS_CAMERA, WORLD_TO_GRID, GameMemError, WorldReader
 log = logging.getLogger("poe2tools.radar")
 
 COS, SIN = math.cos(math.radians(38.7)), math.sin(math.radians(38.7))
-RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp")
+RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir())
 
 # loại hiển thị: tên, mặc định tắt
 SHOW = {
@@ -137,12 +138,14 @@ def build(reader: WorldReader, show: dict, w: int, h: int, seconds: float, threa
             msg["image"] = {"path": terrain_png(walk, a["area"] ^ a["seq"]), "alpha": .55,
                             "matrix": [s * COS, -s * SIN, -s * COS, -s * SIN,
                                        center[0] - s * COS * (pg[0] - pg[1]), center[1] + s * SIN * (pg[0] + pg[1])]}
+    marked = []                         # (nhãn, ô) đã vẽ làm mốc → "vật đánh dấu" trùng chỗ thì bỏ
     if show.get("landmarks") and m is not None:
         key = (a["area"], a["seq"])
         cache = getattr(reader, "_landmarks", None)
         if not cache or cache[0] != key:
             cache = reader._landmarks = (key, landmarks_mod.read(reader, a, reader.terrain(a)))
         for lm in cache[1] + landmarks_mod.league_objects(reader.entities(a["area"])):
+            marked.append((lm["label"], lm["grid"]))
             x, y = project(lm["grid"], pg, pw[2], pw[2], center, scale)
             if -50 < x < w + 50 and -50 < y < h + 50:
                 msg["dots"].append([round(x, 1), round(y, 1), 9, lm["color"], 2, lm["label"]])
@@ -195,7 +198,9 @@ def build(reader: WorldReader, show: dict, w: int, h: int, seconds: float, threa
                 for pat, lab, col in WATCHED:
                     if pat in e.meta:
                         poi, done = reader.icon(e)
-                        if not done and not (c == "chest" and reader.chest_opened(e)):
+                        g = e.grid
+                        dup = any(l == lab and abs(mg[0] - g[0]) + abs(mg[1] - g[1]) < 15 for l, mg in marked)
+                        if not done and not dup and not (c == "chest" and reader.chest_opened(e)):
                             dot = [7, col, 2, lab]
                         break
             if dot is None and "pois" in want and c not in ("monster", "player"):

@@ -6,7 +6,9 @@ requires-python = ">=3.11"
 dependencies = ["fastapi>=0.110", "uvicorn>=0.29", "httpx>=0.27", "pyooz"]
 
 [project.optional-dependencies]
-overlay = ["rapidocr-onnxruntime", "rapidfuzz", "numpy", "opencv-python"]   # giá đồ rớt trên map (Linux/Wayland)
+# overlay: Linux + Wayland (cairo/gtk-layer-shell lấy từ gói hệ thống) hoặc Windows (pycairo + mss từ pip)
+overlay = ["rapidocr-onnxruntime", "rapidfuzz", "numpy", "opencv-python",
+           "pycairo; sys_platform == 'win32'", "mss; sys_platform == 'win32'"]
 
 [project.scripts]
 poe2-tools = "poe2tools.app:main"
