@@ -64,6 +64,7 @@ class Config:
     loot_hz: float = 8.0
     loot_min_div: float = 0.0         # ẩn món rẻ hơn N divine
     loot_uniques: bool = False        # hiện tên + giá unique chưa identify trên đất
+    loot_stash: bool = False          # giá từng ô khi mở hòm đồ / tab rương (đọc bộ nhớ, thay cho quét ảnh)
     loot_rewards: bool = False        # giá phần thưởng Ritual / War Spoils / War Provisions khi mở cửa sổ thưởng
     mech_on: dict = field(default_factory=dict)      # league mechanic (mechanics.py): {tên: bool}; thiếu = tắt
     mech_trial_profile: str = "balanced"              # Sekhemas: balanced | honour | rewards | nohit

@@ -76,3 +76,19 @@ w = np.zeros((100, 100), np.uint8); w[60, 70] = 1
 assert lm.snap(w, 50, 50, 90, 90) == (70, 60)
 assert len(lm.cluster([(0, 0), (1, 1), (10, 10)])) == 2
 print("TẤT CẢ OK (3)")
+
+# ---- Giá ô đồ từ bộ nhớ (hòm đồ / tab rương) ----
+from poe2tools import loot
+from poe2tools.ground import PriceBook
+items = [{"name": "Greentusk", "base": "Sanctuary Sword", "div": 0.05, "icon": "x/Greentusk.png", "type": "UniqueWeapon"},
+         {"name": "Greentusk", "base": "Runeforged Sanctuary Sword", "div": 0.5, "icon": "x/Greentusk.png", "type": "UniqueWeapon"},
+         {"name": "Divine Orb", "div": 1.0, "icon": "x/div.png", "type": "Currency"}]
+book, uni = PriceBook(items, 100), loot.unique_index(items)
+g = loot.slot_value({"rarity": 3, "art": "Greentusk", "name": "Sanctuary Sword", "stack": 1}, book, uni, 100)
+assert g and g[4] and abs(g[3] - 0.05) < 1e-9, g                       # đúng base → 1 giá chắc chắn
+g = loot.slot_value({"rarity": 3, "art": "Greentusk", "name": "Lạ", "stack": 1}, book, uni, 100)
+assert g and not g[4] and g[0].startswith("?"), g                      # không rõ base → khoảng giá
+d = loot.slot_value({"rarity": 0, "art": "", "name": "Divine Orb", "stack": 52}, book, uni, 100)
+assert d and abs(d[3] - 52) < 1e-6, d
+assert loot.slot_value({"rarity": 2, "art": "", "name": "Tyrant Blade", "stack": 1}, book, uni, 100) is None
+print("TẤT CẢ OK (4)")

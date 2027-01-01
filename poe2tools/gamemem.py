@@ -1010,7 +1010,8 @@ class FullReader(BattlefieldMixin, TrialMixin, ExchangeMixin, UiMixin, WorldRead
             idn = self.item_identity(it)
             pages.setdefault(page, []).append({
                 "el": el, "holder": holder, "item": it, "rect": self.ui_rect(el, w, h), "name": idn["name"],
-                "stack": idn["stack"], "rarity": idn["rarity"], "direct": self.ptr(holder + UI_PARENT) == page,
+                "stack": idn["stack"], "rarity": idn["rarity"], "art": idn["art"], "identified": idn["identified"],
+                "direct": self.ptr(holder + UI_PARENT) == page,
                 "stackable": bool(self.component(it, "Stack"))})
         return [{"page": p, "rect": self.ui_rect(p, w, h), "items": v} for p, v in pages.items()]
 

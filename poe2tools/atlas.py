@@ -37,6 +37,12 @@ KINDS = {
     "tower":      ("Precursor Tower", "#7fb3ff", True, 1, lambda n: bool(TOWER.match(n.code)), False),
     "citadel":    ("Citadel", "#d98c4a", True, 3,
                    lambda n: "Citadel" in n.code and n.code != "MapUberBoss_JadeCitadel", False),
+    # Matriarch / Patriarch Halls (cột sáng trên Atlas): boss rơi Origin Cradle / Origin Spark
+    "origin":     ("Origin (Spark/Cradle)", "#ff8a3d", True, 2, lambda n: n.code.startswith("MapMothersoul"), False),
+    # boss Ritual (King in the Mists): mở bằng "An Audience with the King"
+    "crux":       ("Crux of Nothingness", "#c04040", True, 1, lambda n: n.code.startswith("RitualLeagueBoss"), False),
+    # Breach Stronghold (mở bằng Breachstone): cụm Hive Colony ở giữa + 3 Hive Fortress → chỉ vào node giữa
+    "stronghold": ("Breach Stronghold", "#d070ff", True, 1, lambda n: n.code == "ChayulaLeague_TowerBoss", False),
     "breach":     ("Breach", "#b46cff", True, 1, _mech("breach"), False),
     "castle":     ("Castle", "#e05050", False, 1, lambda n: n.code.startswith("Conquerors_Castle_"), False),
     "boss":       ("Boss (pinnacle)", "#ff6b6b", False, 1,

@@ -377,7 +377,7 @@ async def radar_get():
 @app.get("/api/loot")
 async def loot_get():
     lo, c = state["loot"], cfg()
-    return {"on": c.loot_on, "uniques": c.loot_uniques, "rewards": c.loot_rewards, "hz": c.loot_hz,
+    return {"on": c.loot_on, "uniques": c.loot_uniques, "rewards": c.loot_rewards, "stash": c.loot_stash, "hz": c.loot_hz,
             "min_div": c.loot_min_div, "status": lo.status, "error": lo.error,
             "found": lo.found[:50]}
 
@@ -584,12 +584,35 @@ async def patch_run(body: dict):
     return {"ok": True}
 
 
+restart_job = {"server": None, "restart": False}
+
+
+@app.post("/api/restart")
+async def api_restart():
+    """Tắt êm (đóng overlay, scanner…) rồi chạy lại chính tiến trình này — nạp code mới mà không cần gõ lệnh."""
+    server = restart_job["server"]
+    if server is None:
+        raise HTTPException(409, "App không chạy qua poe2-tools nên không tự khởi động lại được")
+    restart_job["restart"] = True
+
+    async def later():
+        await asyncio.sleep(0.3)            # cho phản hồi kịp về trình duyệt
+        server.should_exit = True
+    asyncio.get_running_loop().create_task(later())
+    return {"ok": True}
+
+
 def main():
     import uvicorn
     print(f"PoE2 tools (local) → http://{HOST}:{PORT}")
     print(f"Code đang chạy từ: {Path(__file__).parent}")
     print(f"Log: {setup_logging()}")
-    uvicorn.run(app, host=HOST, port=PORT, log_level="warning")
+    server = uvicorn.Server(uvicorn.Config(app, host=HOST, port=PORT, log_level="warning"))
+    restart_job["server"] = server
+    server.run()
+    if restart_job["restart"]:
+        print("Khởi động lại…", flush=True)
+        os.execv(sys.executable, sys.orig_argv)
 
 
 if __name__ == "__main__":

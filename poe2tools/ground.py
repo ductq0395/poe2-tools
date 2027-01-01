@@ -307,7 +307,7 @@ class GroundScanner:
         if self._book is None or self._book_at != prices.loaded_at:
             self._book, self._icons = PriceBook(prices.items, rate), None
             self._book_at = prices.loaded_at
-        if cfg.ground_panels:
+        if cfg.ground_panels and not cfg.loot_stash:        # loot_stash: giá hòm đồ đã đọc từ bộ nhớ (loot.py)
             if self._icons is None:
                 self._icons, self._uniques = panels.IconBook(prices.items), panels.UniqueBook(prices.items)
             shown = panels.scan(image, self._icons, self._uniques, self._reader.ocr)

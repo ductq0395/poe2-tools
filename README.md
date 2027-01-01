@@ -122,7 +122,8 @@ Port từ POE2Radar. Chỉ đọc bộ nhớ, không ghi, không bấm phím h�
   Danh sách mod đã gặp trong khu vực hiện ra để bấm thêm.
 - **Thanh máu** trên đầu quái magic / rare / unique (chạy cả khi đóng map lớn).
 - **Giá từ bộ nhớ:** giá cạnh nhãn đồ rớt (thay cho chụp ảnh + OCR), lộ tên và giá unique chưa identify,
-  giá phần thưởng Ritual / War Spoils / War Provisions.
+  giá phần thưởng Ritual / War Spoils / War Provisions, giá từng ô và tổng mỗi trang khi mở hòm đồ / tab rương /
+  trang bị (tên đúng cả Greater / Perfect, chạy nền không cần bấm phím; bật thì phím quét bỏ phần nhận icon hòm đồ).
 - **League mechanic:**
   - Currency Exchange: độ sâu sổ lệnh và số lượng "I Have" sẽ khớp được.
   - Trial of the Sekhemas: chấm điểm phòng và lộ trình nên đi. Có 4 kiểu chấm điểm.
