@@ -103,7 +103,8 @@ khoanh tròn mục tiêu đang trong màn hình, mũi tên ở mép chỉ tới 
 - Cần gtk-layer-shell (overlay như tab Đồ rớt) và `grim` (chỉ để biết kích thước màn hình + ảnh kiểm tra); chạy lại `pipx install --force -e ~/Downloads/poe2-tools"[overlay]"` để có lệnh `poe2-atlas`.
 - poe2-tools phải chạy cùng user với game (Steam/Proton). `kernel.yama.ptrace_scope` mặc định 1 vẫn đọc được.
 - COSMIC Settings → Keyboard → Custom shortcuts: thêm phím với lệnh `~/.local/bin/poe2-atlas` (tab **Atlas** có nút Copy).
-- Loại mục tiêu (mỗi loại 1 công tắc + số mũi tên tối đa): Player Hideout, Precursor Tower (gồm Sinking Spire), Citadel, Breach (mặc định bật);
+- Loại mục tiêu (mỗi loại 1 công tắc + số mũi tên tối đa): Player Hideout, Precursor Tower (gồm Sinking Spire), Citadel,
+  Origin (Matriarch / Patriarch Halls – rơi Origin Cradle / Spark), Crux of Nothingness, Breach Stronghold, Breach (mặc định bật);
   Castle, Boss pinnacle, Unique map, Merchant, Recruitment Outpost, Delirium, Grand Mirror, Ritual, Incursion, Expedition, Abyss, Essence, Map Boss (mặc định tắt).
   Node đã chạy không được chỉ (trừ Hideout). Corruption không làm.
 - Nhận loại theo mã map (`MapPrecursorTower…`, `Conquerors_Castle_…`, `…Citadel`) và stat nội dung của node (`map_atlas_node_has_breach`…), không đoán từ ảnh.
