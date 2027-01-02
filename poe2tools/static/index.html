@@ -874,6 +874,16 @@ async function loadCfg() {
   $("winKeys").style.display = win ? "" : "none";
   if (win) { $("cKeyScan").value = CFG.win_key_scan || ""; $("cKeyAtlas").value = CFG.win_key_atlas || ""; $("cKeyCraft").value = CFG.win_key_craft || "";
     $("winKeyErr").textContent = (CFG._hotkey_errors || []).join(" · "); }
+  // Windows: phím tắt có sẵn trong app → thay hướng dẫn gán phím COSMIC bằng phím đang dùng
+  [["grCmd", "win_key_scan"], ["atCmd", "win_key_atlas"], ["crCmd", "win_key_craft"]].forEach(([id, k]) => {
+    const box = $(id).parentElement, lab = box.previousElementSibling;
+    box.style.display = lab.style.display = win ? "none" : "";
+    let hint = box.nextElementSibling && box.nextElementSibling.classList.contains("winHint") ? box.nextElementSibling : null;
+    if (win) {
+      if (!hint) { hint = document.createElement("div"); hint.className = "winHint muted"; hint.style.marginTop = "10px"; box.after(hint); }
+      hint.textContent = `Phím tắt: ${(CFG[k] || "chưa gán").toUpperCase()} – có sẵn trong app, đổi trong tab Cài đặt`;
+    } else if (hint) hint.remove();
+  });
 }
 async function saveCfg() {
   const body = { league: $("cLeague").value.trim(), league_auto: $("cLeagueAuto").checked, client_log_path: $("cLog").value.trim(), poe_docs_path: $("cDocs").value.trim(),

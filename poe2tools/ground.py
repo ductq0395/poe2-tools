@@ -219,7 +219,8 @@ class GroundScanner:
 def problems() -> list[str]:
     """Những gì còn thiếu để quét được; rỗng = sẵn sàng."""
     if IS_WIN:
-        out = [f"Thiếu thư viện Python {m}" for m in ("rapidfuzz", "mss") if not importlib.util.find_spec(m)]
+        # mss (chụp màn hình) chỉ còn cho ảnh kiểm tra Atlas – thiếu thì không chặn phím quét giá
+        out = [f"Thiếu thư viện Python {m}" for m in ("rapidfuzz",) if not importlib.util.find_spec(m)]
     elif sys.platform != "linux" or not os.environ.get("WAYLAND_DISPLAY"):
         return ["Chỉ chạy trên Windows, hoặc Linux + Wayland (poe2-tools phải được bật từ trong phiên desktop)"]
     else:

@@ -217,6 +217,14 @@ def save_debug(image, nodes, proj: Projection, chosen) -> None:
         log.warning("không lưu được ảnh kiểm tra Atlas: %s", e)
 
 
+def debug_shot(capture, got) -> None:
+    """Chụp + ghi ảnh kiểm tra ở luồng nền; lỗi (vd Windows thiếu mss) chỉ ghi log, không làm hỏng chỉ đường."""
+    try:
+        save_debug(capture(), got["nodes"], got["proj"], got["chosen"])
+    except Exception as e:  # noqa: BLE001
+        log.warning("không chụp được ảnh kiểm tra Atlas: %s", e)
+
+
 # ---------------- điều phối ----------------
 class AtlasScanner:
     """Bật/tắt chỉ đường. Dùng chung cửa sổ overlay với GroundScanner (send)."""
@@ -315,7 +323,7 @@ class AtlasScanner:
                         sent = key
                         if debug:
                             debug = False
-                            loop.run_in_executor(None, lambda g=got: save_debug(capture(), g["nodes"], g["proj"], g["chosen"]))
+                            loop.run_in_executor(None, debug_shot, capture, got)
                     if not self.running or f0 + frame_dt - t0 >= cfg.atlas_interval:
                         break
                     await asyncio.sleep(max(0.0, frame_dt - (time.time() - f0)))

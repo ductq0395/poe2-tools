@@ -44,7 +44,7 @@ poe2-tools
 ```
 
 - Để cửa sổ PowerShell mở trong lúc dùng; tắt app bằng **Ctrl+C** hoặc đóng cửa sổ.
-- **Cập nhật**: `cd $HOME\poe2-tools; git pull`, rồi tắt và chạy lại `poe2-tools`. Nếu `pyproject.toml` đổi dependency: `pipx install -e --force .`
+- **Cập nhật**: `cd $HOME\poe2-tools; git pull`, rồi tắt và chạy lại `poe2-tools`. Nếu `pyproject.toml` đổi dependency: `pipx install -e --force ".\poe2-tools[overlay]"` (từ 02/01/2027 không cần RapidOCR nữa: `pipx runpip poe2-tools uninstall -y rapidocr-onnxruntime onnxruntime` để gỡ).
 - **Gỡ**: `pipx uninstall poe2-tools` (dữ liệu trong `%USERPROFILE%\.config\poe2-tools` vẫn giữ).
 - **Đổi port**: `$env:POE2_TOOLS_PORT=8790; poe2-tools`
 - **Tự chạy khi bật máy** (tuỳ chọn): Win+R → `shell:startup` → chuột phải *New → Shortcut* → nhập `%USERPROFILE%\.local\bin\poe2-tools.exe`.
@@ -53,10 +53,10 @@ poe2-tools
 - Repo đang để riêng tư: người khác cần được thêm làm collaborator (hoặc mở public) mới `git clone` được.
 - `Client.txt` và `My Games\Path of Exile 2` được tự tìm ở `C:\Program Files (x86)\Grinding Gear Games\Path of Exile 2\…`, `C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2\…` và `%USERPROFILE%\Documents\My Games\Path of Exile 2`. Cài ở chỗ khác thì nhập trong **Cài đặt**.
 - **Patch game**: đường dẫn kiểu `C:\Program Files (x86)\Grinding Gear Games\Path of Exile 2\Content.ggpk`; `pyooz` có sẵn bản cho Windows.
-- **Overlay (Đồ rớt, Atlas, Radar, Giá từ bộ nhớ, Craft)** cần extra `[overlay]` (thêm `pycairo`, `mss`). Đã cài bản thường thì: `pipx install -e --force ".\poe2-tools[overlay]"`.
+- **Overlay (Đồ rớt, Atlas, Radar, Giá từ bộ nhớ, Craft)** cần extra `[overlay]` (thêm `pycairo`; `mss` chỉ để chụp ảnh kiểm tra Atlas). Đã cài bản thường thì: `pipx install -e --force ".\poe2-tools[overlay]"`.
   - Game để **Windowed Fullscreen** (hoặc Windowed): Fullscreen độc quyền che mất overlay.
   - Game chạy quyền Administrator thì poe2-tools cũng phải chạy quyền Administrator (không thì không đọc được bộ nhớ, không gửi được chuột).
-  - Phím tắt có sẵn trong app (không cần gán trong hệ điều hành): **Ctrl+Shift+D** quét giá đồ rớt, **Ctrl+Shift+A** chỉ đường Atlas,
+  - Phím tắt có sẵn trong app (không cần gán trong hệ điều hành): **Ctrl+Shift+D** quét giá (đồ rớt, hòm đồ / tab rương, bảng ghép rune – đọc bộ nhớ), **Ctrl+Shift+A** chỉ đường Atlas,
     **Ctrl+Shift+C** craft. Đổi/tắt trong **Cài đặt**; phím bị app khác giữ thì báo đỏ ngay dưới ô.
   - Chỉ dùng màn hình chính. Chưa thử trên máy Windows thật – gặp lỗi gửi log `%USERPROFILE%\.config\poe2-tools\poe2-tools.log`.
 
