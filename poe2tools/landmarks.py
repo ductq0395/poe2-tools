@@ -18,27 +18,37 @@ from .gamemem import canon
 TERRAIN_AT, T_TILES, TILE_SIZE, CELL = 0x940, 0x18, 0x38, 23
 AREA_GRAPHS, GRAPH_STRIDE, GRAPH_ROOMS, ROOM_STRIDE = 0x4D8, 0x98, 0x58, 0x38
 
-# luật riêng (mẫu tên phòng, nhãn, số tối đa, màu) – áp sau catalog, cho map endgame
+# luật riêng (mẫu tên phòng, nhãn, số tối đa – 0 = không giới hạn) – áp sau catalog, cho map endgame
 EXTRA_ROOMS = [
     ("*/rooms/unique/entrance*.arm", "Lối vào", 1),
     ("*/rooms/unique/exit*.arm", "Lối ra", 2),
     ("*checkpoint*.arm", "Checkpoint", 6),
     ("*/rooms/unique/boss*.arm", "Boss", 1),
-    # nội dung league: chỉ phòng nằm trong thư mục Leagues (tên tileset như Plaza/Rooms/Abyss là tường vực, không phải Abyss)
-    ("*/leagues/*abyss*.arm", "Abyss", 6),
-    ("*/leagues/*supplies*.arm", "Supplies", 3),
-    ("*/leagues/stonecircle/*.arm", "Stone circle", 2),
-    ("*/leagues/*breach*.arm", "Breach", 3),
-    ("*/leagues/*ritual*.arm", "Ritual", 6),
-    ("*/leagues/*expedition*.arm", "Expedition", 3),
-    ("*/leagues/*delirium*.arm", "Delirium", 2),
-    ("*/leagues/*strongbox*.arm", "Strongbox", 3),
-    ("*/leagues/*shrine*.arm", "Shrine", 3),
-    ("*/leagues/*essence*.arm", "Essence", 3),
+    # nội dung league (vẽ hết, không giới hạn số): chỉ phòng nằm trong thư mục Leagues (tên tileset như Plaza/Rooms/Abyss là tường vực, không phải Abyss)
+    ("*/leagues/*abyss*.arm", "Abyss", 0),
+    ("*/leagues/*supplies*.arm", "Supplies", 0),
+    ("*/leagues/stonecircle/*.arm", "Stone circle", 0),
+    ("*/leagues/*breach*.arm", "Breach", 0),
+    ("*/leagues/*ritual*.arm", "Ritual", 0),
+    ("*/leagues/*expedition*.arm", "Expedition", 0),
+    ("*/leagues/*delirium*.arm", "Delirium", 0),
+    ("*/leagues/*strongbox*.arm", "Strongbox", 0),
+    ("*/leagues/*shrine*.arm", "Shrine", 0),
+    ("*/leagues/*essence*.arm", "Essence", 0),
 ]
 COLORS = {"Boss": "#ff4040", "Boss Room": "#ff4040", "Lối ra": "#c070ff", "Lối vào": "#a0a0a0",
           "Checkpoint": "#00ccff", "Abyss": "#33cccc", "Supplies": "#ffcc00", "Ritual": "#ff3333",
           "Breach": "#b46cff", "Delirium": "#d8d8e8", "Expedition": "#cc8833"}
+# thư mục league mà cả map dựng bằng nó (Hive Fortress / Hive Colony của Breach Stronghold = BreachTower):
+# phòng, vật trang trí trong đó không phải content league nằm rải trong map → không đánh dấu
+MAP_TILESETS = ("/leagues/breach/breachtower/",)
+
+
+def map_tileset(path: str) -> bool:
+    p = path.lower()
+    return any(t in p for t in MAP_TILESETS)
+
+
 # entity nội dung league client biết sẵn trên cả map (vd 5 altar Ritual = RitualRuneObject): mẫu → nhãn
 LEAGUE_OBJECTS = [("/Leagues/Ritual/RitualRuneObject", "Ritual")]
 LEAGUE_SKIP = ("Light", "Effect", "Interactable", "BloodPool")     # BloodPool: vũng máu trang trí cạnh altar Ritual
@@ -49,7 +59,7 @@ def league_objects(ents) -> list[dict]:
     out = []
     for e in ents:
         m = e.meta.split("@")[0]
-        if "/Terrain/Leagues/" not in m:
+        if "/Terrain/Leagues/" not in m or map_tileset(m):
             continue
         label = next((lab for pat, lab in LEAGUE_OBJECTS if pat in m), None)
         if label is None:
@@ -133,6 +143,8 @@ def match_room(rules, path: str):
         if any(_like(path, rp) for rp in r["rooms"]):
             return r
     for pat, label, n in EXTRA_ROOMS:
+        if "/leagues/" in pat and map_tileset(path):
+            continue
         if label == "Boss" and any(k in file for k in NON_ARENA):
             continue
         if _like(path, pat):

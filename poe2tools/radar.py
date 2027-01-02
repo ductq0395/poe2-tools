@@ -63,8 +63,9 @@ WATCHED = [
 
 def watched(meta: str):
     """(nhãn, màu) nếu entity là vật đánh dấu. Bỏ quái / daemon: buff shrine gắn vào nhân vật
-    (Monsters/Daemon/Shrines/ShrineColdDaemonPlayer), quái của Ritual (Monsters/LeagueRitual/…) – không thì nhãn chạy theo người."""
-    if "/Monsters/" in meta or "/Daemon" in meta:
+    (Monsters/Daemon/Shrines/ShrineColdDaemonPlayer), quái của Ritual (Monsters/LeagueRitual/…) – không thì nhãn chạy theo người.
+    Bỏ cả vật dựng map Breach Stronghold (BreachTower_ArmBlockage…): cả map là Breach, không phải 1 Breach."""
+    if "/Monsters/" in meta or "/Daemon" in meta or landmarks_mod.map_tileset(meta):
         return None
     return next(((lab, col) for pat, lab, col in WATCHED if pat in meta), None)
 

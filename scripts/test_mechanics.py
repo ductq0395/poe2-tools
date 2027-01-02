@@ -33,7 +33,7 @@ assert any("Mua bằng Chaos rẻ hơn" in t for t in L) and any("Đang trả Ch
 book.update(have_name="Orb of Nothing", want_name="Chaos Orb")
 L = [t for t, _ in m.flip_panel(book, fd, 3440, 1440)["lines"]]
 assert any("Chưa có trong dữ liệu Flip" in t for t in L) or any("Cặp Chaos" in t for t in L), L
-book.update(have_name="Divine Orb", want_name="Chaos Orb", offered=[(18, 1, 100)])
+book.update(have_name="Divine Orb", want_name="Chaos Orb", offered=[(18, 1, 100)], wanted=[], market=18.2)
 L = [t for t, _ in m.flip_panel(book, fd, 3440, 1440)["lines"]]
 assert "Sàn lúc này: 1 div = 18 c" in L, L
 
@@ -182,3 +182,62 @@ assert RECIPE.fullmatch("3x Perfect Exalted Orb") and RECIPE.fullmatch("1x Serle
 assert RECIPE.fullmatch("1x Thaumaturgic Flux (Level 19)")
 assert not RECIPE.fullmatch("3x") and not RECIPE.fullmatch("Perfect Exalted Orb") and not RECIPE.fullmatch("12x3")
 print("TẤT CẢ OK (9)")
+
+# ---- Arbitrage Chaos / Divine (cách tính của app poe-currency-arbitrage) ----
+from poe2tools import arbitrage as A
+fd = {"div_chaos": 20.0, "scanned_at": _t.time(), "items": [
+    {"name": "Cheap", "chaos_price": 1.0, "items_per_div": 16.0, "vol_chaos": 50, "vol_div": 50},   # qua divine 1.25c: lời 25%
+    {"name": "Fair", "chaos_price": 2.0, "items_per_div": 10.0, "vol_chaos": 50, "vol_div": 50},
+    {"name": "Broken", "chaos_price": 1.0, "items_per_div": 5.0, "vol_chaos": 50, "vol_div": 50},   # lệch 300% → bỏ
+    {"name": "Thin", "chaos_price": 1.0, "items_per_div": 16.0, "vol_chaos": 1, "vol_div": 50}]}    # cặp chaos ít giao dịch
+g = A.Graph(fd, fee=0.01, max_spread=0.25, min_volume=5)
+assert "Broken" in g.skipped and "Cheap" not in g.skipped
+top = g.top(5, 0.03)
+assert top[0][1] == ["Chaos Orb", "Cheap", "Divine Orb", "Chaos Orb"], top
+assert abs(top[0][0] - (1.25 * 0.99 ** 3 - 1)) < 1e-9                  # 3 bước, mỗi bước trừ 1%
+assert all("Broken" not in p and "Thin" not in p for _, p in top)
+# sàn lúc này đè lên poe.ninja cho cặp đang mở: bán Cheap chỉ được 0.5c thì chu trình ngược lỗ
+live = A.live_rates({"have_name": "Cheap", "want_name": "Chaos Orb", "market": 0.6, "offered": [(1, 2, 10)], "wanted": [(1, 1, 10)]})
+assert live == {("Cheap", "Chaos Orb"): 0.5, ("Chaos Orb", "Cheap"): 1.0}, live
+cyc = dict((tuple(p), x) for x, p in g.item_cycles("Cheap", live))
+assert cyc[("Chaos Orb", "Divine Orb", "Cheap", "Chaos Orb")] < 0
+L = [t for t, _ in m.flip_panel({"offered": [(1, 2, 10)], "wanted": [(1, 1, 10)], "rect": None, "have": 5, "market": 0.6,
+                                  "have_name": "Cheap", "want_name": "Chaos Orb"}, fd, 3440, 1440, g)["lines"]]
+assert any(t.startswith("Chu trình (sau phí 1.0%/bước, cặp này theo sàn") for t in L), L
+L = [t for t, _ in m.flip_panel({"offered": [(1, 1, 10)], "wanted": [], "rect": None, "have": 5,
+                                  "have_name": "Broken", "want_name": "Chaos Orb"}, fd, 3440, 1440, g)["lines"]]
+assert any(t.startswith("Cảnh báo: giá 2 cặp lệch") for t in L) and any("Cheap" in t for t in L), L
+print("TẤT CẢ OK (10)")
+
+# sổ lệnh thật (02/01/2027): mỗi phía ghi (A, B) theo thứ tự món riêng – Annulment ghi (Annulment, Chaos),
+# Prism ghi (Chaos, Prism). Trước khi xoay theo Market Ratio, Annulment bị lật thành 0.12 c → lãi +8000%.
+ann = {"have_name": "Orb of Annulment", "want_name": "Chaos Orb", "market": 8.10,
+       "offered": [(67, 548, 100), (89, 728, 89), (10, 83, 30), (0, 0, 7338)],
+       "wanted": [(81, 10, 15957), (89, 11, 89), (8, 1, 89192), (0, 0, 337774)]}
+lv = A.live_rates(ann)
+assert abs(lv[("Orb of Annulment", "Chaos Orb")] - 8.1) < 1e-9          # bán vào phía mua: 8.1 c
+assert abs(1 / lv[("Chaos Orb", "Orb of Annulment")] - 548 / 67) < 1e-9  # mua ở phía bán: 8.18 c
+pri = {"have_name": "Gemcutter's Prism", "want_name": "Chaos Orb", "market": 1 / 3.8,
+       "offered": [(5, 19, 705), (1, 4, 1422)], "wanted": [(12, 5, 36), (7, 3, 171)]}
+lv = A.live_rates(pri)
+assert abs(lv[("Gemcutter's Prism", "Chaos Orb")] - 5 / 19) < 1e-9 and abs(lv[("Chaos Orb", "Gemcutter's Prism")] - 2.4) < 1e-9
+fd2 = {"div_chaos": 18.2, "scanned_at": _t.time(), "items": [
+    {"name": "Orb of Annulment", "chaos_price": 7.76, "items_per_div": 2.235, "vol_chaos": 15000, "vol_div": 29000}]}
+L = m.flip_panel({**ann, "rect": None, "have": 10}, fd2, 3440, 1440, A.Graph(fd2))["lines"]
+pcts = [float(t.rsplit(":", 1)[1].strip(" %+")) for t, _ in L if t.startswith("  Chaos >")]
+assert pcts and all(abs(x) < 100 for x in pcts), L
+assert "Cặp Chaos: 1 cái = 8.1 c (sàn lúc này)" in [t for t, _ in L], L
+# giá sàn lệch poe.ninja quá 3 lần → bỏ
+assert A.sane({("Orb of Annulment", "Chaos Orb"): 0.12}, {x["name"]: x for x in fd2["items"]}, 18.2) == {}
+print("TẤT CẢ OK (11)")
+
+# Hive Fortress (Breach Stronghold): cả map dựng bằng BreachTower → không đánh dấu Breach
+from poe2tools import landmarks as LM, radar as RD
+assert LM.match_room([], "Metadata/Terrain/Leagues/Breach/BreachTower/Rooms/core_01.arm") is None
+assert LM.match_room([], "Metadata/Terrain/Leagues/Breach/Rooms/breach_01.arm")["label"] == "Breach"
+assert RD.watched("Metadata/Terrain/Leagues/Breach/BreachTower/Objects/BreachTower_ArmBlockageCore") is None
+
+class _E:
+    def __init__(s, m, g): s.meta, s.grid = m, g
+assert LM.league_objects([_E("Metadata/Terrain/Leagues/Breach/BreachTower/Objects/BreachTower_ArmBlockage", (1, 1))]) == []
+print("TẤT CẢ OK (12)")

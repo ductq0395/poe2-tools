@@ -573,6 +573,7 @@ RECIPE = re.compile(r"(\d+)x [A-Z].{2,60}")      # chữ phần thưởng bảng
 
 # ---------------- Currency Exchange ----------------
 EX_WANTED, EX_OFFERED, EX_RATIO_LABEL, EX_RATIO_CHILD, EX_HAVE_CHILD = 0x478, 0x490, 0x4A8, 14, 8
+EX_MARKET_CHILD = 12                     # con thứ 12: chữ "8.10 : 1" (Market Ratio = I Want : I Have)
 EX_WANT_NAME, EX_HAVE_NAME = 7, 10         # con thứ 7 / 10 của khung → con 0 = tên món ô I Want / I Have
 
 
@@ -589,8 +590,10 @@ class ExchangeMixin:
         return rows
 
     def exchange(self, igs: int, w: int, h: int):
-        """Sổ lệnh Currency Exchange đang mở: {offered, wanted: [(nhận, đưa, số lượng)], have, rect,
-        want_name, have_name} hoặc None."""
+        """Sổ lệnh Currency Exchange đang mở: {offered, wanted: [(số món A, số món B, số lượng)], have, rect,
+        want_name, have_name, market} hoặc None. offered / wanted là 2 phía của thị trường cặp này, mỗi phía
+        ghi (A, B) theo thứ tự món riêng (không phải nhận : đưa) → xoay chiều theo market = I Want / I Have
+        đọc từ dòng Market Ratio (xem arbitrage.live_rates)."""
         ui = self.ptr(igs + IGS_UIROOT)
         cached = getattr(self, "_ex_panel", 0)
         for panel in ([cached] if cached else []) + (self.ui_children(ui) if ui else []):
@@ -610,9 +613,15 @@ class ExchangeMixin:
             def name(i):
                 sub = self.ui_children(kids[i]) if len(kids) > i else []
                 return self.ui_text(sub[0]).strip() if sub else ""
+            mt = self.ui_text(kids[EX_MARKET_CHILD]) if len(kids) > EX_MARKET_CHILD else ""
+            m = re.match(r"\s*([\d.,]+)\s*:\s*([\d.,]+)", mt.replace(",", ""))   # "8.10 : 1" = I Want : I Have
+            try:
+                market = float(m.group(1)) / float(m.group(2)) if m and float(m.group(2)) else 0.0
+            except ValueError:
+                market = 0.0
             return {"offered": offered, "wanted": self._stock(panel + EX_WANTED) or [],
                     "have": int(txt) if txt.isdigit() else 0, "rect": self.ui_rect(panel, w, h),
-                    "want_name": name(EX_WANT_NAME), "have_name": name(EX_HAVE_NAME)}
+                    "want_name": name(EX_WANT_NAME), "have_name": name(EX_HAVE_NAME), "market": market}
         self._ex_panel = 0
         return None
 

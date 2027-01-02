@@ -25,6 +25,8 @@ class Config:
     flip_types: list = field(default_factory=lambda: ["Currency", "Fragments", "Essences", "Runes", "SoulCores", "Ritual"])
     flip_max_items: int = 150
     flip_min_volume: float = 5.0      # divine traded per day (poe.ninja volume)
+    flip_fee: float = 0.008           # phí mỗi bước đổi (vàng / trượt giá) khi tính chu trình arbitrage
+    flip_max_spread: float = 0.25     # bỏ món có giá qua cặp chaos và cặp divine lệch quá mức này (dữ liệu poe.ninja ít)
     flip_min_spread: float = 5.0      # %
     flip_capital_div: float = 10.0
     flip_auto_minutes: int = 30       # tự quét khi dữ liệu cũ hơn N phút (0 = tắt); poe.ninja cache 30 phút

@@ -149,7 +149,10 @@ Port từ POE2Radar. Chỉ đọc bộ nhớ, không ghi, không bấm phím h�
   giá phần thưởng Ritual / War Spoils / War Provisions, giá từng ô và tổng mỗi trang khi mở hòm đồ / tab rương /
   trang bị (tên đúng cả Greater / Perfect, chạy nền không cần bấm phím).
 - **League mechanic:**
-  - Currency Exchange: độ sâu sổ lệnh và số lượng "I Have" sẽ khớp được.
+  - Currency Exchange – khung flip cạnh cửa sổ: món ở ô I Have / I Want nên bán lấy / mua bằng Chaos hay Divine
+    (cặp đang mở lấy giá sàn lúc này, cặp kia theo tab Flip), chu trình arbitrage Chaos > món > Divine > Chaos
+    (và 4 bước qua 2 món) sau phí `flip_fee` (0,8%/bước), cảnh báo món có giá 2 cặp lệch quá `flip_max_spread` (25%),
+    2 cơ hội lời nhất khác trên thị trường. Cách tính theo app poe-currency-arbitrage; dữ liệu cần tab Flip đã quét.
   - Trial of the Sekhemas: chấm điểm phòng và lộ trình nên đi. Có 4 kiểu chấm điểm.
   - Battlefield (Conquerors): gợi ý ô cho từng đội quân theo quân địch mỗi làn, chừa ô siege.
   - Expedition: tìm chuỗi điểm đặt mìn (khoảng 3 giây, chạy nền), vẽ số thứ tự lên mặt đất, tránh remnant nguy hiểm.

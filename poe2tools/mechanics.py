@@ -21,13 +21,13 @@ from concurrent.futures import ThreadPoolExecutor
 import struct
 import threading
 
-from . import battlefield, expedition
+from . import arbitrage, battlefield, expedition
 from .gamemem import IGS_CAMERA, WORLD_TO_GRID, FullReader, GameMemError
 
 log = logging.getLogger("poe2tools.mechanics")
 
 FEATURES = {
-    "exchange": "Currency Exchange: flip – bán lấy / mua bằng Chaos hay Divine lời hơn (dữ liệu tab Flip + sàn trong game)",
+    "exchange": "Currency Exchange: flip – bán lấy / mua bằng Chaos hay Divine lời hơn, chu trình arbitrage sau phí (dữ liệu tab Flip + sàn trong game)",
     "sekhemas": "Trial of the Sekhemas: chấm điểm phòng + lộ trình nên đi (khi mở bản đồ tầng)",
     "battlefield": "Battlefield (Conquerors): gợi ý xếp quân vào 8 ô theo quân địch",
     "expedition": "Expedition: gợi ý chỗ đặt mìn + cảnh báo remnant nguy hiểm",
@@ -191,23 +191,24 @@ def num(v: float) -> str:
     return f"{v:.3g}" if v < 100 else f"{v:,.0f}"
 
 
-def flip_panel(book: dict, fdata: dict, w: int, h: int) -> dict:
+def flip_panel(book: dict, fdata: dict, w: int, h: int, graph=None) -> dict:
     """Khung flip cạnh Currency Exchange: món đang đổi bán lấy / mua bằng Chaos hay Divine lời hơn.
     Giá cặp đang đặt lấy từ sổ lệnh trong game (lúc này), cặp kia từ dữ liệu tab Flip (poe.ninja).
-    Không dùng ký tự mũi tên / ≈: font overlay thiếu, hiện thành ô vuông."""
+    graph (arbitrage.Graph): thêm chu trình Chaos/Divine sau phí, tính lại với giá sàn của cặp đang mở,
+    cảnh báo dữ liệu lệch và cơ hội tốt nhất khác trên thị trường."""
     have, want = book.get("have_name", ""), book.get("want_name", "")
     dc = float(fdata.get("div_chaos") or 0)                 # chaos mỗi divine
     items = {x["name"]: x for x in fdata.get("items", [])}
-    best = next(((g, v) for g, v, _c in book["offered"] if g > 0 and v > 0), None)   # (nhận, đưa) tốt nhất
+    # giá sàn của cặp đang mở, xoay chiều theo Market Ratio; lệch poe.ninja quá 3 lần thì bỏ (đọc sai)
+    live = arbitrage.sane(arbitrage.live_rates(book), items, dc)
     money = (CHAOS, DIVINE)
     item = have if have and have not in money else want if want and want not in money else ""
     lines = []
     if not item:
         lines.append(["Flip: Divine / Chaos", GOLD])
-        if best and {have, want} == set(money):
-            r = best[0] / best[1]                           # want mỗi 1 have
-            live = r if have == DIVINE else 1 / r           # chaos mỗi divine trên sàn
-            lines.append([f"Sàn lúc này: 1 div = {num(live)} c", WHITE])
+        if {have, want} == set(money) and (have, want) in live:
+            r = live[(have, want)]                          # want nhận mỗi 1 have đưa
+            lines.append([f"Sàn lúc này: 1 div = {num(r if have == DIVINE else 1 / r)} c", WHITE])
         if dc:
             lines.append([f"poe.ninja: 1 div = {num(dc)} c", WHITE])
     else:
@@ -218,14 +219,14 @@ def flip_panel(book: dict, fdata: dict, w: int, h: int) -> dict:
         # giá 1 món theo chaos: cặp Chaos / cặp Divine (poe.ninja), cặp đang đặt thì lấy sàn trong game
         price = {}
         if it:
-            price = {CHAOS: float(it["chaos_price"]), DIVINE: float(it["via_div"])}
-        if best and other in money and (dc or other == CHAOS):
+            ipd = float(it.get("items_per_div") or 0)
+            price = {CHAOS: float(it["chaos_price"]), DIVINE: float(it.get("via_div") or (dc / ipd if ipd else 0))}
+        src = {}
+        pair = (item, other) if selling else (other, item)
+        if other in money and pair in live and (dc or other == CHAOS):
             k = 1 if other == CHAOS else dc
-            g, v = best
-            price[other] = (g / v if selling else v / g) * k
+            price[other] = (live[pair] if selling else 1 / live[pair]) * k    # bán: nhận bao nhiêu; mua: trả bao nhiêu
             src = {other: "sàn lúc này"}
-        else:
-            src = {}
         if CHAOS in price:
             lines.append([f"Cặp Chaos: 1 cái = {num(price[CHAOS])} c ({src.get(CHAOS, 'poe.ninja')})", WHITE])
         if DIVINE in price and dc:
@@ -235,7 +236,9 @@ def flip_panel(book: dict, fdata: dict, w: int, h: int) -> dict:
         if len(price) == 2 and min(price.values()) > 0:
             c, d = price[CHAOS], price[DIVINE]
             pct = abs(d - c) / min(c, d) * 100
-            if selling:
+            if pct < 1:
+                lines.append(["Chaos và Divine gần như ngang giá (chênh dưới 1%)", WHITE])
+            elif selling:
                 good = DIVINE if d > c else CHAOS
                 lines.append([f"Bán lấy {SHORT[good]} lời hơn {pct:.0f}%", GREEN])
             else:
@@ -247,14 +250,30 @@ def flip_panel(book: dict, fdata: dict, w: int, h: int) -> dict:
                              [f"Đang {verb} {SHORT[other]}: thiệt {pct:.0f}%, đổi sang {SHORT[good]}", RED])
         elif not it:
             lines.append(["Chưa có trong dữ liệu Flip (ít giao dịch hoặc chưa quét tab Flip)", GREY])
-        if it:
+        if graph is not None and item in graph.skipped:
+            lines.append([f"Cảnh báo: giá 2 cặp lệch {graph.skipped[item] * 100:+.0f}% – poe.ninja ít dữ liệu, kiểm tra trước", RED])
+        cyc = []
+        if graph is not None and graph.div_chaos:
+            cyc = graph.item_cycles(item, live)
+            if cyc:
+                lines.append([f"Chu trình (sau phí {graph.fee * 100:.1f}%/bước"
+                              + (", cặp này theo sàn lúc này" if live else "") + "):", GREY])
+                for p, path in cyc:
+                    lines.append([f"  {arbitrage.path_text(path)}: {p * 100:+.1f}%",
+                                  GREEN if p >= 0.03 else WHITE if p >= 0 else GREY])
+        # lệnh gợi ý chỉ khi chu trình (theo sàn lúc này nếu có) còn lời sau phí – không thì khuyên sai
+        if it and it.get("orders") and (graph is None or (cyc and cyc[0][0] >= 0.03)):
             o = it["orders"]
-            pct = float(o["eff_pct"])
-            lines.append([f"Vòng flip: mua bằng {SHORT[o['buy']['have']]}, bán lấy {SHORT[o['sell']['want']]}: "
-                          f"{pct:+.1f}%/vòng", GREEN if pct >= 3 else GREY])
+            lines.append([f"Lệnh gợi ý (poe.ninja): mua bằng {SHORT[o['buy']['have']]}, bán lấy {SHORT[o['sell']['want']]}", GREY])
             lines.append([f"  Lệnh mua: đưa {o['buy']['have_n']} {SHORT[o['buy']['have']]} lấy {o['buy']['want_n']} cái", WHITE])
             lines.append([f"  Lệnh bán: đưa {o['sell']['have_n']} cái lấy {o['sell']['want_n']} {SHORT[o['sell']['want']]}", WHITE])
+        if it:
             lines.append([f"Giao dịch/ngày: cặp Chaos {num(it['vol_chaos'])} div, cặp Divine {num(it['vol_div'])} div", GREY])
+    if graph is not None and graph.div_chaos:
+        other_best = [(p, path) for p, path in graph.top(4) if item not in path][:2]
+        if other_best:
+            lines.append(["Cơ hội khác (poe.ninja, sau phí):", GREY])
+            lines += [[f"  {arbitrage.path_text(path)}: {p * 100:+.1f}%", GOLD] for p, path in other_best]
     if fdata.get("scanned_at"):
         age = (time.time() - fdata["scanned_at"]) / 60
         lines.append([f"Dữ liệu Flip {age:.0f} phút trước" + (f", 1 div = {num(dc)} c" if dc and item else ""), GREY])
@@ -326,6 +345,15 @@ class Mechanics:
                 lines.append([f"Tránh remnant: {why}", "#ff7060"])
         return dots, tags, {"x": w - 560, "y": 120, "lines": lines}
 
+    def _graph(self, fdata: dict):
+        """Đồ thị arbitrage dựng lại khi dữ liệu Flip hoặc cài đặt đổi."""
+        cfg = self.cfg_get()
+        key = (fdata.get("scanned_at"), cfg.flip_fee, cfg.flip_max_spread, cfg.flip_min_volume)
+        if getattr(self, "_graph_key", None) != key:
+            self._graph_key = key
+            self._graph_obj = arbitrage.Graph(fdata, float(cfg.flip_fee), float(cfg.flip_max_spread), float(cfg.flip_min_volume))
+        return self._graph_obj
+
     def start(self):
         self._task = asyncio.get_running_loop().create_task(self._loop())
 
@@ -335,7 +363,8 @@ class Mechanics:
         if on.get("exchange"):
             book = self.reader.exchange(a["igs"], w, h)
             if book:
-                panels.append(flip_panel(book, self.flip_get() if self.flip_get else {}, w, h))
+                fdata = self.flip_get() if self.flip_get else {}
+                panels.append(flip_panel(book, fdata, w, h, self._graph(fdata)))
                 last["exchange"] = {k: book[k] for k in ("offered", "wanted", "have", "have_name", "want_name")}
         rings, tags = [], []
         if on.get("sekhemas") and a["code"].startswith("Sanctum"):
