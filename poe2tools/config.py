@@ -29,14 +29,11 @@ class Config:
     flip_capital_div: float = 10.0
     flip_auto_minutes: int = 30       # tự quét khi dữ liệu cũ hơn N phút (0 = tắt); poe.ninja cache 30 phút
     flip_auto_max_minutes: int = 60   # ETag không đổi vẫn quét khi dữ liệu cũ hơn N phút
-    # giá đồ rớt trên map (ground.py + overlay.py)
+    # phím quét giá (ground.py đọc bộ nhớ + overlay.py)
     ground_seconds: float = 6.0       # giá hiện bao lâu
     ground_min_ex: float = 1.0        # ẩn món rẻ hơn N exalted
     ground_hot_div: float = 1.0       # tô đỏ từ N divine
     ground_guess: bool = True         # chỉ có tên base (unique chưa identify) → "?" + khoảng giá
-    ground_panels: bool = True        # đang mở hòm đồ / tab rương thì hiện giá từng ô (panels.py)
-    ground_keep_scans: bool = True    # lưu 3 lần quét gần nhất ở last-scans/ để tìm lỗi (ảnh cả màn hình, chỉ trên máy)
-    ground_scale: float = 0.75        # thu nhỏ ảnh trước OCR: nhỏ hơn = nhanh hơn, dễ sót hơn
     ground_font: int = 18
     # chỉ hướng trên Atlas (atlas.py): {loại: {"on": bool, "max": số mũi tên}}; thiếu loại = mặc định của atlas.KINDS
     atlas_kinds: dict = field(default_factory=dict)

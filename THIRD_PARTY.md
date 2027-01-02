@@ -4,7 +4,7 @@
   `poe2tools/gamepatch.py` ports the Minimap, Color Mods, Atlas Fog and Delirium patches; the waystone mod line list and
   default groups come from `ModLineCatalog.Poe2.g.cs` / `ModColorDefaults.cs` (generated from the PoE 2 game files on 2026-11-18).
 - Bundle / GGPK reading and the murmur64a path hash were ported earlier for the PoE 1 app (poe-wealth) from the same project.
-- Optional ground-price overlay: RapidOCR (Apache-2.0), ONNX Runtime (MIT), RapidFuzz (MIT), installed from PyPI, not bundled.
+- Optional price overlay: RapidFuzz (MIT), installed from PyPI, not bundled. (RapidOCR / ONNX Runtime were used by the old OCR scan, now archived in `archive/ocr/`.)
 - **POE2Radar** – https://github.com/Sikaka/POE2Radar – MIT License. `poe2tools/atlas_mem.py` ports its Atlas memory
   reading (GameStates AOB pattern, World panel → Endgame canvas path, Atlas node class detection by grid coordinates,
   node/content/edge field layout from `Poe2Atlas.cs`, `Poe2Offsets.cs`, `AobPatterns.cs`); offsets re-measured on the

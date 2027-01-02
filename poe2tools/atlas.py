@@ -223,6 +223,7 @@ class AtlasScanner:
 
     def __init__(self, db, send):
         self.db, self.send = db, send
+        self.size_get = None            # app gắn screen_size(): khỏi chụp màn hình chỉ để biết kích thước
         self.running = False
         self.status = ""
         self.last: dict = {}            # {at, nodes, edges, counts, targets, error}
@@ -273,11 +274,15 @@ class AtlasScanner:
 
     async def _loop(self, cfg, capture):
         loop = asyncio.get_running_loop()
-        started, sent, shot = time.time(), None, None
+        started, sent = time.time(), None
+        debug = cfg.atlas_debug         # ảnh kiểm tra: chụp SAU khi mũi tên đã hiện, ở luồng khác
         try:
-            if self._size is None or cfg.atlas_debug:
-                shot = await loop.run_in_executor(self._pool, capture)
-                self._size = (shot.shape[1], shot.shape[0])
+            if self._size is None:
+                if self.size_get:
+                    self._size = await loop.run_in_executor(self._pool, self.size_get)
+                else:
+                    shot = await loop.run_in_executor(self._pool, capture)
+                    self._size = (shot.shape[1], shot.shape[0])
             misses = 0
             while self.running and time.time() - started < cfg.atlas_seconds:
                 t0 = time.time()
@@ -293,9 +298,6 @@ class AtlasScanner:
                         break
                     await asyncio.sleep(cfg.atlas_interval)
                     continue
-                if shot is not None:
-                    await loop.run_in_executor(self._pool, save_debug, shot, got["nodes"], got["proj"], got["chosen"])
-                    shot = None
                 if not got["chosen"]:
                     self._say(cfg, "Atlas: không còn mục tiêu nào (loại đang bật)", 3)
                     sent = None
@@ -311,6 +313,9 @@ class AtlasScanner:
                     if key != sent:
                         self.send(**msg)
                         sent = key
+                        if debug:
+                            debug = False
+                            loop.run_in_executor(None, lambda g=got: save_debug(capture(), g["nodes"], g["proj"], g["chosen"]))
                     if not self.running or f0 + frame_dt - t0 >= cfg.atlas_interval:
                         break
                     await asyncio.sleep(max(0.0, frame_dt - (time.time() - f0)))

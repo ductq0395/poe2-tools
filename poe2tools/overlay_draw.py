@@ -8,6 +8,12 @@ import sys
 import cairo
 
 FONT = "Segoe UI" if sys.platform == "win32" else "Noto Sans"
+# cairo "toy" font API không tìm font dự phòng: Noto Sans thiếu mũi tên / ≈ → hiện ô vuông. Đổi sang ASCII khi vẽ.
+SAFE = str.maketrans({"→": "->", "←": "<-", "↔": "<->", "≈": "~", "⇒": "=>"})
+
+
+def safe(text) -> str:
+    return str(text).translate(SAFE)
 
 
 def paint(cr, layers: dict, width: float, images: dict):
@@ -86,6 +92,7 @@ def draw(cr, msg, width, images):
             cr.set_line_width(1)
             cr.stroke()
         if text:
+            text = safe(text)
             cr.move_to(x + r + 3, y + 4)
             cr.set_source_rgba(0, 0, 0, .8)
             cr.text_path(text)
@@ -95,6 +102,7 @@ def draw(cr, msg, width, images):
             cr.set_source_rgb(*rgb(color))
             cr.show_text(text)
     for x, y, text, hot, *size in msg.get("tags", []):
+        text = safe(text)
         cr.set_font_size(size[0] * k if size else msg.get("font", 18))
         ascent, descent, *_ = cr.font_extents()
         h, tw = ascent + descent, cr.text_extents(text).x_advance
@@ -114,13 +122,14 @@ def draw(cr, msg, width, images):
         cr.set_font_size(15 * k)
         ascent, descent, *_ = cr.font_extents()
         lh = ascent + descent + 2
-        tw = max((cr.text_extents(t).x_advance for t, _c in p["lines"]), default=0)
+        plines = [(safe(t), c) for t, c in p["lines"]]
+        tw = max((cr.text_extents(t).x_advance for t, _c in plines), default=0)
         x, y = min(p["x"] * k, width - tw - 20), p["y"] * k
         cr.new_path()
-        cr.rectangle(x - 8, y - 6, tw + 16, lh * len(p["lines"]) + 12)
+        cr.rectangle(x - 8, y - 6, tw + 16, lh * len(plines) + 12)
         cr.set_source_rgba(.06, .06, .07, .85)
         cr.fill()
-        for i, (t, c) in enumerate(p["lines"]):
+        for i, (t, c) in enumerate(plines):
             cr.move_to(x, y + i * lh + ascent)
             cr.set_source_rgb(*rgb(c))
             cr.show_text(t)
@@ -167,6 +176,7 @@ def rgb(color: str):
 
 
 def label(cr, x, y, text, color, width):
+    text = safe(text)
     ascent, descent, *_ = cr.font_extents()
     h, tw = ascent + descent, cr.text_extents(text).x_advance
     x = min(max(10, x - tw / 2), width - tw - 10)

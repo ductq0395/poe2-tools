@@ -38,7 +38,7 @@ SHOW = {
     "npcs":       "NPC",
     "players":    "Người chơi khác",
     "watched":    "Vật đánh dấu: waypoint, checkpoint, strongbox, shrine, ritual, expedition, abyss…",
-    "hide_done":  "Ẩn content đã ăn xong (altar Ritual, shrine, strongbox…) – nhớ theo từng map, cả khi đã đi xa",
+    "hide_done":  "Ẩn content đã ăn xong (altar Ritual, shrine, strongbox, Breach…) – nhớ theo từng map, cả khi đã đi xa",
     "threats":    "Quái có mod nguy hiểm (theo danh sách mod bạn nhập)",
     "hpbars":     "Thanh máu trên đầu quái magic / rare / unique (cả khi đóng map)",
 }
@@ -117,6 +117,28 @@ def is_done(spots, label: str, g) -> bool:
     return any(l == label and abs(sg[0] - g[0]) + abs(sg[1] - g[1]) < DONE_RADIUS for l, sg in spots)
 
 
+# mốc chỉ có trong nền đất (tile), không có cờ "đã xong": đứng trong bán kính (ô) của mốc mà quanh đó
+# không còn entity nào của content (vật kích hoạt, quái…) thì coi như đã đóng. Breach đóng xong biến mất hết.
+VANISH = {"Breach": 50}
+VANISH_NEAR = 150           # ô: entity cách mốc ít hơn thế vẫn tính là content còn sống
+
+
+def vanished(reader, a: dict, spots: list, lms: list, pg) -> None:
+    """Thêm vào spots các mốc VANISH đã đứng tới mà không còn entity nào (nhớ theo lần vào map như done_spots)."""
+    ents = None
+    for lm in lms:
+        lab, g = lm["label"], lm["grid"]
+        if lab not in VANISH or abs(g[0] - pg[0]) + abs(g[1] - pg[1]) > VANISH[lab] or is_done(spots, lab, g):
+            continue
+        if ents is None:
+            ents = [(e.meta, e.grid) for e in reader.entities(a["area"])
+                    if "/Terrain/" not in e.meta and "/Effects/" not in e.meta]
+        key = lab.lower()
+        if not any(key in m.lower() and abs(eg[0] - g[0]) + abs(eg[1] - g[1]) < VANISH_NEAR for m, eg in ents):
+            spots.append((lab, (int(g[0]), int(g[1]))))
+            log.info("%s tại %s: không còn entity nào quanh mốc – coi như đã đóng", lab, g)
+
+
 def project(g, player, z, pz, center, scale):
     dx, dy = g[0] - player[0], g[1] - player[1]
     dz = (z - pz) / WORLD_TO_GRID
@@ -186,7 +208,10 @@ def build(reader: WorldReader, show: dict, w: int, h: int, seconds: float, threa
         cache = getattr(reader, "_landmarks", None)
         if not cache or cache[0] != key:
             cache = reader._landmarks = (key, landmarks_mod.read(reader, a, reader.terrain(a)))
-        for lm in cache[1] + landmarks_mod.league_objects(reader.entities(a["area"])):
+        lms = cache[1] + landmarks_mod.league_objects(reader.entities(a["area"]))
+        if show.get("hide_done"):
+            vanished(reader, a, spots, lms, pg)
+        for lm in lms:
             marked.append((lm["label"], lm["grid"]))
             if is_done(spots, lm["label"], lm["grid"]):
                 continue

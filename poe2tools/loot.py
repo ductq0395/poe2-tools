@@ -7,6 +7,7 @@ Mặc định tắt. GGG cấm công cụ đọc bộ nhớ game – dùng là c
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -15,6 +16,8 @@ import struct
 
 from .gamemem import IGS_CAMERA, FullReader, GameMemError, is_safe_zone
 from .ground import PriceBook, money, price_text
+
+PRICE_MAX_AGE = 1800        # giây: poe.ninja cập nhật ~30 phút một lần
 
 log = logging.getLogger("poe2tools.loot")
 
@@ -70,7 +73,7 @@ def slot_value(ident: dict, book: PriceBook, uniques: dict, ex_rate: float):
 
 def stash_tags(reader: FullReader, book: PriceBook, uniques: dict, ex_rate: float, w: int, h: int,
                cfg, skip: list = ()) -> tuple[list, list]:
-    """Hòm đồ / tab rương / trang bị đang mở: giá dưới mỗi ô + tổng mỗi trang (thay panels.py quét ảnh).
+    """Hòm đồ / tab rương / trang bị đang mở: giá dưới mỗi ô + tổng mỗi trang (cách cũ quét ảnh: archive/ocr/panels.py).
     skip: điểm (x, y) của giá phần thưởng đã vẽ → bỏ trang chứa chúng (khỏi hiện 2 lần)."""
     tags, found = [], []
     for pg in reader.stash_pages(reader.area()["igs"], w, h):
@@ -165,6 +168,31 @@ def build(reader: FullReader, book: PriceBook, w: int, h: int, cfg, seconds: flo
             "tags": tags}, found
 
 
+def snapshot(reader: FullReader, book: PriceBook, uniques: dict, ex_rate: float, w: int, h: int, cfg) -> tuple[list, list]:
+    """Phím quét (Super+D) đọc bộ nhớ 1 lần: hòm đồ / tab rương đang mở + thưởng + đồ rớt + unique chưa identify.
+    Dùng ngưỡng của tab Đồ rớt (ground_min_ex) thay cho ngưỡng nhãn tự động. (tags, found) cho overlay."""
+    c = copy.copy(cfg)
+    c.loot_on, c.loot_min_div = True, (cfg.ground_min_ex / ex_rate) if ex_rate else 0
+    tags, found = stash_tags(reader, book, uniques, ex_rate, w, h, c)
+    msg, more = build(reader, book, w, h, c, 0, uniques, ex_rate, rewards=True)
+    rt, rf = recipe_tags(reader, book, w, h, c)
+    return tags + (msg["tags"] if msg else []) + rt, found + more + rf
+
+
+def recipe_tags(reader: FullReader, book: PriceBook, w: int, h: int, cfg) -> tuple[list, list]:
+    """Bảng ghép rune (Expedition): giá phần thưởng cạnh từng dòng đang thấy (đã nhân số lượng)."""
+    tags, found = [], []
+    for text, (x, y, rw, rh) in reader.recipes(reader.area()["igs"], w, h):
+        hit = book.lookup(text, guess=False)
+        if not hit or hit["high"][0] < cfg.loot_min_div:
+            continue
+        price = price_text(hit)
+        hot = hit["high"][0] >= cfg.ground_hot_div
+        tags.append([x + rw, y + rh / 2, price, hot])
+        found.append({"name": text, "text": price, "hot": hot})
+    return tags, found
+
+
 class Loot:
     def __init__(self, cfg_get, prices_get, send, size_get):
         self.cfg_get, self.prices_get, self.send, self.size_get = cfg_get, prices_get, send, size_get
@@ -176,7 +204,15 @@ class Loot:
         self._stash_at, self._stash_tags, self._stash_found = 0.0, [], []
         self._shown = False
         self._task = None
+        self._price_task = None             # làm mới bảng giá trong nền (PRICE_MAX_AGE)
         self._pool = ThreadPoolExecutor(1, "loot")
+
+    @staticmethod
+    async def _refresh_prices(prices, league):
+        try:
+            await prices.refresh(league, PRICE_MAX_AGE)
+        except Exception:  # noqa: BLE001
+            log.exception("làm mới giá lỗi")
 
     def start(self):
         self._task = asyncio.get_running_loop().create_task(self._loop())
@@ -198,6 +234,9 @@ class Loot:
                 if prices.league != cfg.league or not prices.items:
                     self.status = "đang tải giá…"
                     await prices.refresh(cfg.league, 0)
+                elif time.time() - prices.loaded_at > PRICE_MAX_AGE and (self._price_task is None or self._price_task.done()):
+                    # tải trong nền, overlay vẫn vẽ bằng giá cũ; xong thì _book_at đổi → dựng lại PriceBook
+                    self._price_task = loop.create_task(self._refresh_prices(prices, cfg.league))
                 rate = prices.rates.get("exalted") or 0
                 if self._book is None or self._book_at != prices.loaded_at:
                     self._book = PriceBook(prices.items, rate)

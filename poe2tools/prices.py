@@ -143,6 +143,11 @@ class Prices:
             for key, name in (("exalted", "Exalted Orb"), ("chaos", "Chaos Orb")):
                 if not rates.get(key) and div.get(name):
                     rates[key] = 1 / div[name]      # số món mỗi divine
+            if not items and self.items and league == self.league:
+                # mất mạng / poe.ninja lỗi lúc làm mới: giữ bảng giá cũ, thử lại sau ~5 phút
+                self.errors = errors or ["poe.ninja không trả về giá"]
+                self.loaded_at = time.time() - max(0.0, max_age - 300)
+                return
             if not items:
                 errors.insert(0, f"không có giá cho league '{league}' – sai tên league?")
             self.league, self.items, self.div, self.rates, self.errors = league, items, div, rates, errors

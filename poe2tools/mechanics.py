@@ -27,7 +27,7 @@ from .gamemem import IGS_CAMERA, WORLD_TO_GRID, FullReader, GameMemError
 log = logging.getLogger("poe2tools.mechanics")
 
 FEATURES = {
-    "exchange": "Currency Exchange: độ sâu sổ lệnh + số lượng khớp được",
+    "exchange": "Currency Exchange: flip – bán lấy / mua bằng Chaos hay Divine lời hơn (dữ liệu tab Flip + sàn trong game)",
     "sekhemas": "Trial of the Sekhemas: chấm điểm phòng + lộ trình nên đi (khi mở bản đồ tầng)",
     "battlefield": "Battlefield (Conquerors): gợi ý xếp quân vào 8 ô theo quân địch",
     "expedition": "Expedition: gợi ý chỗ đặt mìn + cảnh báo remnant nguy hiểm",
@@ -182,46 +182,91 @@ def trial_overlay(floor: dict, plan: dict, w: int) -> tuple[list, list, dict]:
     return rings, tags, {"x": w - 560, "y": 120, "lines": lines}
 
 
-def ratio(get: int, give: int) -> str:
-    if not give:
-        return "–"
-    r = get / give
-    return f"{r:.3g}" if r >= 1 else f"1/{give / get:.3g}" if get else "0"
+CHAOS, DIVINE = "Chaos Orb", "Divine Orb"
+SHORT = {CHAOS: "Chaos", DIVINE: "Divine"}
+GOLD, GREY, WHITE, GREEN, RED = "#e6c84d", "#9a9488", "#e8e8e8", "#66e066", "#ff7060"
 
 
-def exchange_panel(book: dict, w: int, h: int) -> dict:
-    """Khung chữ: mỗi mức giá (nhận:đưa) + số lượng; tô xanh mức tốt nhất, vàng mức sâu nhất."""
-    rows = [r for r in book["offered"] if r[0] or r[1]]
-    rest = [r for r in book["offered"] if not r[0] and not r[1]]
-    deep = max(rows, key=lambda r: r[2], default=None)
-    lines = [["Sổ lệnh (nhận : đưa → số lượng)", "#9a9488"]]
-    for i, (g, v, c) in enumerate(rows[:14]):
-        col = "#66e066" if i == 0 else "#e6c84d" if (g, v, c) == deep else "#e8e8e8"
-        lines.append([f"{g}:{v}  ({ratio(g, v)})  → {c:,}", col])
-    if rest:
-        lines.append([f"thấp hơn → {rest[0][2]:,}", "#9a9488"])
-    have = book["have"]
-    if have and rows:
-        left, got = have, 0
-        for g, v, c in rows:                    # khớp dần từ giá tốt nhất; c tính theo đơn vị món nhận
-            if left <= 0 or not v:
-                break
-            take_get = min(c, left * g // v)
-            got += take_get
-            left -= -(-take_get * v // g) if g else 0
-        lines.append([f"Bán {have:,} → nhận ≈ {got:,}", "#8fe3ff"])
-    if book["wanted"]:
-        wrows = [r for r in book["wanted"] if r[0] or r[1]][:5]
-        lines.append(["Chiều ngược lại:", "#9a9488"])
-        lines += [[f"{g}:{v}  ({ratio(g, v)})  → {c:,}", "#c0c0c0"] for g, v, c in wrows]
+def num(v: float) -> str:
+    return f"{v:.3g}" if v < 100 else f"{v:,.0f}"
+
+
+def flip_panel(book: dict, fdata: dict, w: int, h: int) -> dict:
+    """Khung flip cạnh Currency Exchange: món đang đổi bán lấy / mua bằng Chaos hay Divine lời hơn.
+    Giá cặp đang đặt lấy từ sổ lệnh trong game (lúc này), cặp kia từ dữ liệu tab Flip (poe.ninja).
+    Không dùng ký tự mũi tên / ≈: font overlay thiếu, hiện thành ô vuông."""
+    have, want = book.get("have_name", ""), book.get("want_name", "")
+    dc = float(fdata.get("div_chaos") or 0)                 # chaos mỗi divine
+    items = {x["name"]: x for x in fdata.get("items", [])}
+    best = next(((g, v) for g, v, _c in book["offered"] if g > 0 and v > 0), None)   # (nhận, đưa) tốt nhất
+    money = (CHAOS, DIVINE)
+    item = have if have and have not in money else want if want and want not in money else ""
+    lines = []
+    if not item:
+        lines.append(["Flip: Divine / Chaos", GOLD])
+        if best and {have, want} == set(money):
+            r = best[0] / best[1]                           # want mỗi 1 have
+            live = r if have == DIVINE else 1 / r           # chaos mỗi divine trên sàn
+            lines.append([f"Sàn lúc này: 1 div = {num(live)} c", WHITE])
+        if dc:
+            lines.append([f"poe.ninja: 1 div = {num(dc)} c", WHITE])
+    else:
+        selling = item == have
+        other = want if selling else have
+        lines.append([f"Flip: {item}", GOLD])
+        it = items.get(item)
+        # giá 1 món theo chaos: cặp Chaos / cặp Divine (poe.ninja), cặp đang đặt thì lấy sàn trong game
+        price = {}
+        if it:
+            price = {CHAOS: float(it["chaos_price"]), DIVINE: float(it["via_div"])}
+        if best and other in money and (dc or other == CHAOS):
+            k = 1 if other == CHAOS else dc
+            g, v = best
+            price[other] = (g / v if selling else v / g) * k
+            src = {other: "sàn lúc này"}
+        else:
+            src = {}
+        if CHAOS in price:
+            lines.append([f"Cặp Chaos: 1 cái = {num(price[CHAOS])} c ({src.get(CHAOS, 'poe.ninja')})", WHITE])
+        if DIVINE in price and dc:
+            per_div = dc / price[DIVINE] if price[DIVINE] else 0
+            lines.append([f"Cặp Divine: {num(per_div)} cái = 1 div, 1 cái ~ {num(price[DIVINE])} c "
+                          f"({src.get(DIVINE, 'poe.ninja')})", WHITE])
+        if len(price) == 2 and min(price.values()) > 0:
+            c, d = price[CHAOS], price[DIVINE]
+            pct = abs(d - c) / min(c, d) * 100
+            if selling:
+                good = DIVINE if d > c else CHAOS
+                lines.append([f"Bán lấy {SHORT[good]} lời hơn {pct:.0f}%", GREEN])
+            else:
+                good = CHAOS if c < d else DIVINE
+                lines.append([f"Mua bằng {SHORT[good]} rẻ hơn {pct:.0f}%", GREEN])
+            if other in money and pct >= 1:
+                verb = "nhận" if selling else "trả"
+                lines.append([f"Đang {verb} {SHORT[other]}: đúng rồi", GREEN] if other == good else
+                             [f"Đang {verb} {SHORT[other]}: thiệt {pct:.0f}%, đổi sang {SHORT[good]}", RED])
+        elif not it:
+            lines.append(["Chưa có trong dữ liệu Flip (ít giao dịch hoặc chưa quét tab Flip)", GREY])
+        if it:
+            o = it["orders"]
+            pct = float(o["eff_pct"])
+            lines.append([f"Vòng flip: mua bằng {SHORT[o['buy']['have']]}, bán lấy {SHORT[o['sell']['want']]}: "
+                          f"{pct:+.1f}%/vòng", GREEN if pct >= 3 else GREY])
+            lines.append([f"  Lệnh mua: đưa {o['buy']['have_n']} {SHORT[o['buy']['have']]} lấy {o['buy']['want_n']} cái", WHITE])
+            lines.append([f"  Lệnh bán: đưa {o['sell']['have_n']} cái lấy {o['sell']['want_n']} {SHORT[o['sell']['want']]}", WHITE])
+            lines.append([f"Giao dịch/ngày: cặp Chaos {num(it['vol_chaos'])} div, cặp Divine {num(it['vol_div'])} div", GREY])
+    if fdata.get("scanned_at"):
+        age = (time.time() - fdata["scanned_at"]) / 60
+        lines.append([f"Dữ liệu Flip {age:.0f} phút trước" + (f", 1 div = {num(dc)} c" if dc and item else ""), GREY])
     rect = book["rect"]
-    x, y = (rect[0] + rect[2] + 12, rect[1] + 40) if rect and rect[0] + rect[2] + 380 < w else (w - 400, 120)
+    x, y = (rect[0] + rect[2] + 12, rect[1] + 40) if rect and rect[0] + rect[2] + 480 < w else (w - 500, 120)
     return {"x": x, "y": y, "lines": lines}
 
 
 class Mechanics:
     def __init__(self, cfg_get, send, size_get):
         self.cfg_get, self.send, self.size_get = cfg_get, send, size_get
+        self.flip_get = None             # app gắn: dữ liệu tab Flip (poe.ninja cặp chaos / divine)
         self.reader = FullReader()
         self.status, self.error = "tắt", ""
         self.last: dict = {}
@@ -290,8 +335,8 @@ class Mechanics:
         if on.get("exchange"):
             book = self.reader.exchange(a["igs"], w, h)
             if book:
-                panels.append(exchange_panel(book, w, h))
-                last["exchange"] = {k: book[k] for k in ("offered", "wanted", "have")}
+                panels.append(flip_panel(book, self.flip_get() if self.flip_get else {}, w, h))
+                last["exchange"] = {k: book[k] for k in ("offered", "wanted", "have", "have_name", "want_name")}
         rings, tags = [], []
         if on.get("sekhemas") and a["code"].startswith("Sanctum"):
             td = trial_data()

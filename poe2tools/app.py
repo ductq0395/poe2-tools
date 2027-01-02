@@ -102,6 +102,23 @@ async def league_loop():
         await asyncio.sleep(600 if not state["league_info"].get("newest") else 3600)
 
 
+async def warm_loop():
+    """Chuẩn bị sẵn để phím tắt hiện ngay: kích thước màn hình (Linux phải chụp 1 ảnh), bảng giá poe.ninja
+    (tải lúc khởi động rồi làm mới mỗi 30 phút) – khỏi bắt lần bấm Super+D / Super+C đầu tiên phải chờ."""
+    log = logging.getLogger("poe2tools")
+    try:
+        await asyncio.to_thread(screen_size)
+    except Exception as e:  # noqa: BLE001
+        log.info("chưa lấy được kích thước màn hình: %s", e)
+    while True:
+        if cfg().league:
+            try:
+                await state["prices"].refresh(cfg().league)
+            except Exception:  # noqa: BLE001
+                log.exception("tải giá nền lỗi")
+        await asyncio.sleep(60)         # refresh() tự bỏ qua khi bảng còn mới hơn 30 phút
+
+
 async def flip_auto_loop():
     """Tự quét tab Flip theo cfg.flip_auto_minutes (xem flip.auto_step)."""
     await asyncio.sleep(20)
@@ -133,23 +150,28 @@ async def lifespan(app: FastAPI):
     state["prices"] = Prices()
     state["flip"] = flip.FlipScanner()
     state["ground"] = ground.GroundScanner()
+    state["ground"].size_get = screen_size
     state["atlas"] = atlas.AtlasScanner(state["db"], state["ground"]._send)   # dùng chung cửa sổ overlay
+    state["atlas"].size_get = screen_size
     state["radar"] = radar.Radar(cfg, state["ground"]._send, screen_size)
     state["radar"].start()
     state["loot"] = loot.Loot(cfg, lambda: state["prices"], state["ground"]._send, screen_size)
     state["loot"].start()
     state["mech"] = mechanics.Mechanics(cfg, state["ground"]._send, screen_size)
+    state["mech"].flip_get = lambda: state["flip"].data
     state["mech"].start()
     state["craft"] = craft.Crafter(cfg, state["ground"]._send, screen_size)
     task = asyncio.create_task(log_loop())
     flip_task = asyncio.create_task(flip_auto_loop())
     league_task = asyncio.create_task(league_loop())
+    warm_task = asyncio.create_task(warm_loop())
     apply_hotkeys()
     yield
     hotkeys.stop()
     task.cancel()
     flip_task.cancel()
     league_task.cancel()
+    warm_task.cancel()
     state["atlas"].close()
     state["radar"].close()
     state["loot"].close()
@@ -278,7 +300,7 @@ async def flip_scan():
     return {"ok": True}
 
 
-# ---------------- giá đồ rớt trên map (OCR + overlay) ----------------
+# ---------------- phím quét giá (đọc bộ nhớ + overlay) ----------------
 @app.get("/api/ground")
 async def ground_get(check: bool = False):
     g = state["ground"]
@@ -311,7 +333,7 @@ async def ground_scan():
 # ---------------- chỉ hướng trên Atlas (đọc bộ nhớ game) ----------------
 def _atlas_problems() -> list[str]:
     from . import atlas_mem
-    out = [p for p in ground.problems() if not p.startswith("Thiếu thư viện Python")]   # Atlas không cần OCR
+    out = [p for p in ground.problems() if not p.startswith("Thiếu thư viện Python")]   # Atlas không cần rapidfuzz
     if atlas_mem.find_pid() is None:
         out.append("Game chưa chạy (không thấy PathOfExile.exe)")
     return out

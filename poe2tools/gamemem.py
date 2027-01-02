@@ -568,8 +568,12 @@ class UiMixin:
         return out
 
 
+RECIPE = re.compile(r"(\d+)x [A-Z].{2,60}")      # chữ phần thưởng bảng ghép rune: "3x Perfect Exalted Orb"
+
+
 # ---------------- Currency Exchange ----------------
 EX_WANTED, EX_OFFERED, EX_RATIO_LABEL, EX_RATIO_CHILD, EX_HAVE_CHILD = 0x478, 0x490, 0x4A8, 14, 8
+EX_WANT_NAME, EX_HAVE_NAME = 7, 10         # con thứ 7 / 10 của khung → con 0 = tên món ô I Want / I Have
 
 
 class ExchangeMixin:
@@ -585,7 +589,8 @@ class ExchangeMixin:
         return rows
 
     def exchange(self, igs: int, w: int, h: int):
-        """Sổ lệnh Currency Exchange đang mở: {offered, wanted: [(nhận, đưa, số lượng)], have, rect} hoặc None."""
+        """Sổ lệnh Currency Exchange đang mở: {offered, wanted: [(nhận, đưa, số lượng)], have, rect,
+        want_name, have_name} hoặc None."""
         ui = self.ptr(igs + IGS_UIROOT)
         cached = getattr(self, "_ex_panel", 0)
         for panel in ([cached] if cached else []) + (self.ui_children(ui) if ui else []):
@@ -602,8 +607,12 @@ class ExchangeMixin:
                 continue
             self._ex_panel = panel
             txt = self.ui_text(kids[EX_HAVE_CHILD]).strip().replace(",", "") if len(kids) > EX_HAVE_CHILD else ""
+            def name(i):
+                sub = self.ui_children(kids[i]) if len(kids) > i else []
+                return self.ui_text(sub[0]).strip() if sub else ""
             return {"offered": offered, "wanted": self._stock(panel + EX_WANTED) or [],
-                    "have": int(txt) if txt.isdigit() else 0, "rect": self.ui_rect(panel, w, h)}
+                    "have": int(txt) if txt.isdigit() else 0, "rect": self.ui_rect(panel, w, h),
+                    "want_name": name(EX_WANT_NAME), "have_name": name(EX_HAVE_NAME)}
         self._ex_panel = 0
         return None
 
@@ -1018,6 +1027,68 @@ class FullReader(BattlefieldMixin, TrialMixin, ExchangeMixin, UiMixin, WorldRead
                 "direct": self.ptr(holder + UI_PARENT) == page,
                 "stackable": bool(self.component(it, "Stack"))})
         return [{"page": p, "rect": self.ui_rect(p, w, h), "items": v} for p, v in pages.items()]
+
+    def _recipe_rows(self, lst: int, w: int, h: int) -> list[tuple]:
+        """Các dòng đang thấy của 1 danh sách công thức: [(chữ "3x Tên", ô chữ)]. Vùng thấy = tổ tiên đầu tiên
+        thấp hơn danh sách (danh sách cuộn nằm trong khung cố định) – dòng ngoài vùng đó đang bị cuộn khuất."""
+        lr = self.ui_rect(lst, w, h)
+        if not lr:
+            return []
+        view, cur = None, lst
+        for _ in range(6):
+            cur = self.ptr(cur + UI_PARENT)
+            r = self.ui_rect(cur, w, h) if canon(cur) else None
+            if r is None:
+                break
+            if r[3] < lr[3] - 2:
+                view = r
+                break
+        out = []
+        for row in self.ui_children(lst)[:2000]:
+            if not self.ui_visible(row):
+                continue
+            kids = self.ui_children(row)[:16]
+            t = self.ui_text(kids[0]).strip() if kids else ""
+            if not RECIPE.fullmatch(t):
+                continue
+            rect = self.ui_rect(kids[0], w, h)
+            if not rect:
+                continue
+            cy = rect[1] + rect[3] / 2
+            if view and not view[1] <= cy <= view[1] + view[3]:
+                continue
+            out.append((t, rect))
+        return out
+
+    def recipes(self, igs: int, w: int, h: int, limit: int = 300000) -> list[tuple]:
+        """Bảng ghép rune (Expedition) đang mở: [(chữ phần thưởng "3x Perfect Exalted Orb", ô chữ)] các dòng đang thấy.
+        Mỗi dòng = 1 phần tử có con đầu là chữ "Nx tên"; các dòng là con của 1 danh sách (cuộn được).
+        Nhớ danh sách đã tìm (_recipe_list) để lần sau khỏi quét cả cây giao diện."""
+        cached = getattr(self, "_recipe_list", 0)
+        if cached and canon(cached) and self.ui_visible(cached):
+            rows = self._recipe_rows(cached, w, h)
+            if rows:
+                return rows
+        self._recipe_list = 0
+        ui = self.ptr(igs + IGS_UIROOT)
+        q, seen = [ui] if ui else [], set()
+        while q and len(seen) < limit:
+            el = q.pop()
+            if not canon(el) or el in seen:
+                continue
+            seen.add(el)
+            if el != ui and not self.ui_visible(el):
+                continue
+            kids = self.ui_children(el)
+            if len(kids) >= 5:
+                first = self.ui_children(kids[0])[:16]
+                if first and RECIPE.fullmatch(self.ui_text(first[0]).strip()):
+                    rows = self._recipe_rows(el, w, h)
+                    if rows:
+                        self._recipe_list = el
+                        return rows
+            q += kids
+        return []
 
     def world_item(self, e: Entity) -> int:
         wi = self.component(e.addr, "WorldItem")

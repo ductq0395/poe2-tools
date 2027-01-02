@@ -1,4 +1,4 @@
-"""Kiểm offline: bộ giải lộ trình Sekhemas, khung sổ lệnh Currency Exchange, luật mod nguy hiểm của radar."""
+"""Kiểm offline: bộ giải lộ trình Sekhemas, khung flip Currency Exchange, luật mod nguy hiểm của radar."""
 import math
 import sys, pathlib; sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from poe2tools import mechanics as m
@@ -12,8 +12,30 @@ floor = {"rooms": rooms, "links": links, "current": (0,0), "res": {"water": 1, "
 plan = m.solve_trial(floor, "balanced"); print("route", plan["route"])
 assert plan["route"][-1] == (3,0)
 print(m.trial_overlay(floor, plan, 3440)[2]["lines"])
-book = {"offered": [(10, 1, 500), (9, 1, 2000), (0, 0, 9999)], "wanted": [(1, 11, 30)], "have": 100, "rect": (100, 100, 800, 600)}
-print(m.exchange_panel(book, 3440, 1440)["lines"])
+# ---- Currency Exchange: khung flip ----
+import time as _t
+prism = {"name": "Gemcutter's Prism", "chaos_price": 0.2635, "via_div": 0.3255, "items_per_div": 57.05,
+         "vol_chaos": 627.2, "vol_div": 531.7,
+         "orders": {"buy": {"have": "Chaos Orb", "have_n": 5, "want": None, "want_n": 19},
+                    "sell": {"have": None, "have_n": 57, "want": "Divine Orb", "want_n": 1}, "eff_pct": 23.8}}
+fd = {"scanned_at": _t.time() - 600, "div_chaos": 18.57, "items": [prism]}
+book = {"offered": [(5, 19, 705), (1, 4, 1422)], "wanted": [], "have": 19, "rect": (100, 100, 800, 600),
+        "have_name": "Gemcutter's Prism", "want_name": "Chaos Orb"}
+L = [t for t, _ in m.flip_panel(book, fd, 3440, 1440)["lines"]]; print(L)
+assert any("Bán lấy Divine lời hơn" in t for t in L) and any("Đang nhận Chaos: thiệt" in t for t in L)
+assert not any(ch in "".join(L) for ch in "→≈↔")          # font overlay thiếu các ký tự này
+book.update(want_name="Divine Orb", offered=[(1, 56, 30)])
+L = [t for t, _ in m.flip_panel(book, fd, 3440, 1440)["lines"]]
+assert any("Đang nhận Divine: đúng rồi" in t for t in L), L
+book.update(have_name="Chaos Orb", want_name="Gemcutter's Prism", offered=[(19, 5, 800)])
+L = [t for t, _ in m.flip_panel(book, fd, 3440, 1440)["lines"]]
+assert any("Mua bằng Chaos rẻ hơn" in t for t in L) and any("Đang trả Chaos: đúng rồi" in t for t in L), L
+book.update(have_name="Orb of Nothing", want_name="Chaos Orb")
+L = [t for t, _ in m.flip_panel(book, fd, 3440, 1440)["lines"]]
+assert any("Chưa có trong dữ liệu Flip" in t for t in L) or any("Cặp Chaos" in t for t in L), L
+book.update(have_name="Divine Orb", want_name="Chaos Orb", offered=[(18, 1, 100)])
+L = [t for t, _ in m.flip_panel(book, fd, 3440, 1440)["lines"]]
+assert "Sàn lúc này: 1 div = 18 c" in L, L
 
 from poe2tools import radar
 rules = radar.threat_rules("Proximity, Aura+Cold")
@@ -134,3 +156,29 @@ assert rd.watched("Metadata/Monsters/Daemon/Shrines/ShrineColdDaemonPlayer") is 
 assert rd.watched("Metadata/Monsters/LeagueRitual/Daemons/BloodWave") is None
 assert rd.watched("Metadata/Terrain/Leagues/Ritual/RitualRuneInteractable")[0] == "Ritual"
 print("TẤT CẢ OK (7)")
+
+# ---- Breach: đứng sát mốc mà không còn entity Breach nào → đã đóng ----
+from types import SimpleNamespace as NS
+class BreachReader:
+    def __init__(self, ents): self.ents = ents
+    def entities(self, area): return self.ents
+a = {"area": 1, "seq": 1}
+lms = [{"label": "Breach", "grid": (1080, 942)}, {"label": "Supplies", "grid": (670, 1776)}]
+spots = []
+rd.vanished(BreachReader([NS(meta="Metadata/MiscellaneousObjects/Breach/BreachObject", grid=(1082, 950))]), a, spots, lms, (1060, 940))
+assert spots == [], spots                               # còn vật Breach → chưa đóng
+rd.vanished(BreachReader([NS(meta="Metadata/Monsters/BreachMonsters/Hand", grid=(1150, 960))]), a, spots, lms, (1060, 940))
+assert spots == [], spots                               # còn quái Breach quanh đó → chưa đóng
+rd.vanished(BreachReader([]), a, spots, lms, (900, 900))
+assert spots == [], spots                               # chưa tới gần mốc → chưa biết
+rd.vanished(BreachReader([NS(meta="Metadata/Terrain/Leagues/Breach/Rock", grid=(1080, 942))]), a, spots, lms, (1053, 938))
+assert spots == [("Breach", (1080, 942))], spots        # chỉ còn đá trang trí → đã đóng
+assert rd.is_done(spots, "Breach", (1080, 942)) and not rd.is_done(spots, "Supplies", (670, 1776))
+print("TẤT CẢ OK (8)")
+
+# ---- Bảng ghép rune (Expedition): chữ phần thưởng ----
+from poe2tools.gamemem import RECIPE
+assert RECIPE.fullmatch("3x Perfect Exalted Orb") and RECIPE.fullmatch("1x Serle's Triumph")
+assert RECIPE.fullmatch("1x Thaumaturgic Flux (Level 19)")
+assert not RECIPE.fullmatch("3x") and not RECIPE.fullmatch("Perfect Exalted Orb") and not RECIPE.fullmatch("12x3")
+print("TẤT CẢ OK (9)")

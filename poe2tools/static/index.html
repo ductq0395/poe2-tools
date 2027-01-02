@@ -139,8 +139,8 @@
         <b style="font-size:16px">Giá đồ rớt, hòm đồ và tab rương</b><div style="flex:1"></div>
         <button class="btn gold" id="grBtn" onclick="grScan()">Quét thử sau 3 giây</button>
       </div>
-      <p class="muted" style="margin:6px 0 0">Bấm phím tắt trong game: app chụp màn hình 1 lần, đọc tên đồ rồi vẽ giá poe.ninja cạnh từng món. Không đọc bộ nhớ game, không bấm hộ.
-        Không có giá đồ rare. GGG không bảo đảm tool ngoài nào là được phép.</p>
+      <p class="muted" style="margin:6px 0 0">Bấm phím tắt trong game: app đọc bộ nhớ game 1 lần (~0,1 giây) – nhãn đồ rớt, hòm đồ / tab rương đang mở, cửa sổ phần thưởng, unique chưa identify – rồi vẽ giá poe.ninja cạnh từng món. Không bấm hộ.
+        Trong hideout / town không hiện giá đồ rớt (giá hòm đồ vẫn hiện). Không có giá đồ rare. GGG không bảo đảm tool ngoài nào là được phép.</p>
       <div id="grReady" style="margin-top:12px"></div>
       <label>Phím tắt: COSMIC Settings → Keyboard → Custom shortcuts, thêm phím với lệnh</label>
       <div style="display:flex;gap:6px"><input id="grCmd" readonly style="flex:1" onclick="this.select()"><button class="btn" onclick="navigator.clipboard.writeText($('grCmd').value)">Copy</button></div>
@@ -149,10 +149,7 @@
         <label style="margin:0">Ẩn món dưới <input id="grMin" type="number" min="0" step="1" style="width:70px" onchange="grSave()"> ex</label>
         <label style="margin:0">Tô đỏ từ <input id="grHot" type="number" min="0" step="0.5" style="width:70px" onchange="grSave()"> div</label>
         <label style="margin:0">Cỡ chữ <input id="grFont" type="number" min="10" max="48" step="1" style="width:60px" onchange="grSave()"></label>
-        <label style="margin:0" title="Nhỏ hơn = quét nhanh hơn nhưng dễ đọc sót chữ">Độ nét OCR <input id="grScale" type="number" min="0.3" max="1" step="0.05" style="width:70px" onchange="grSave()"></label>
-        <label style="margin:0;display:flex;gap:6px;align-items:center;color:var(--text)" title="Nhận món bằng icon, tải ~10 MB icon ở lần quét đầu"><input type="checkbox" id="grPanels" onchange="grSave()"> Đang mở hòm đồ / rương (Currency, Expedition, Ritual, Essence, Fragment, Breach, Socketables, Delirium, Abyss) / Favours của Ritual thì hiện giá từng ô</label>
-        <label style="margin:0;display:flex;gap:6px;align-items:center;color:var(--text)" title="Ảnh cả màn hình + kết quả từng ô, ở ~/.config/poe2-tools/last-scans, không gửi đi đâu"><input type="checkbox" id="grKeep" onchange="grSave()"> Giữ 3 lần quét gần nhất trên máy để tìm lỗi</label>
-        <label style="margin:0;display:flex;gap:6px;align-items:center;color:var(--text)" title="Chỉ đọc được tên base nên đồ trắng cùng base cũng hiện"><input type="checkbox" id="grGuess" onchange="grSave()"> Đoán unique chưa identify ("?" + khoảng giá)</label>
+        <label style="margin:0;display:flex;gap:6px;align-items:center;color:var(--text)" title="Nhãn chỉ có tên base nên đồ trắng cùng base cũng hiện"><input type="checkbox" id="grGuess" onchange="grSave()"> Nhãn chỉ có tên base thì đoán theo unique ("?" + khoảng giá)</label>
       </div>
     </div>
     <div class="card" style="max-width:900px"><b>Lần quét gần nhất</b> <span id="grState" class="muted"></span><table id="grTable" style="margin-top:8px"></table></div>
@@ -221,7 +218,7 @@
     <div class="card" style="max-width:1000px">
       <b>Giá từ bộ nhớ</b> <span class="muted">(dùng bảng giá poe.ninja và ngưỡng "đắt" của tab Đồ rớt)</span>
       <div style="margin:8px 0;display:flex;flex-direction:column;gap:4px">
-        <label><input type="checkbox" id="loOn" onchange="loSave()"> Giá cạnh nhãn đồ rớt (thay cho chụp ảnh + OCR)</label>
+        <label><input type="checkbox" id="loOn" onchange="loSave()"> Giá cạnh nhãn đồ rớt (tự động, không cần bấm phím)</label>
         <label><input type="checkbox" id="loUni" onchange="loSave()"> Lộ tên + giá unique chưa identify trên đất</label>
         <label><input type="checkbox" id="loStash" onchange="loSave()"> Giá từng ô khi mở hòm đồ / tab rương / trang bị (đọc bộ nhớ, thay cho quét ảnh)</label>
         <label><input type="checkbox" id="loRew" onchange="loSave()"> Giá phần thưởng Ritual / War Spoils / War Provisions khi mở cửa sổ thưởng</label>
@@ -554,7 +551,7 @@ async function grLoad(check) {
   let g; try { g = await api("/api/ground" + (check ? "?check=1" : "")); } catch (e) { $("grState").innerHTML = `<span class="err">${esc(e.message)}</span>`; return; }
   if (check) {
     $("grSec").value = CFG.ground_seconds; $("grMin").value = CFG.ground_min_ex; $("grHot").value = CFG.ground_hot_div;
-    $("grFont").value = CFG.ground_font; $("grScale").value = CFG.ground_scale; $("grGuess").checked = CFG.ground_guess; $("grPanels").checked = CFG.ground_panels; $("grKeep").checked = CFG.ground_keep_scans;
+    $("grFont").value = CFG.ground_font; $("grGuess").checked = CFG.ground_guess;
     $("grCmd").value = g.command; $("grBtn").disabled = g.problems.length > 0;
     $("grReady").innerHTML = g.problems.length
       ? `<div class="err">${g.problems.map(esc).join("<br>")}</div><div class="muted" style="margin-top:6px">Cài phần còn thiếu theo mục "Đồ rớt" trong README rồi chạy lại poe2-tools.</div>`
@@ -569,7 +566,7 @@ async function grLoad(check) {
 async function grSave() {
   const n = (id, d) => { const v = parseFloat($(id).value); return isNaN(v) ? d : v; };
   CFG = await post("/api/config", { ground_seconds: Math.max(1, n("grSec", 6)), ground_min_ex: n("grMin", 1), ground_hot_div: n("grHot", 1),
-    ground_panels: $("grPanels").checked, ground_keep_scans: $("grKeep").checked, ground_font: Math.max(10, Math.round(n("grFont", 18))), ground_scale: Math.min(1, Math.max(0.3, n("grScale", 0.75))), ground_guess: $("grGuess").checked });
+    ground_font: Math.max(10, Math.round(n("grFont", 18))), ground_guess: $("grGuess").checked });
 }
 function grScan() {
   $("grBtn").disabled = true; $("grState").textContent = "quét sau 3 giây – chuyển sang game đi…";

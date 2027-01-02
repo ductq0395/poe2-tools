@@ -94,8 +94,10 @@ Lần đầu: không cần chọn league – "Tự chuyển sang league thử th
 - So giá mỗi món qua cặp **chaos** và cặp **divine** trên Currency Exchange; gợi ý 2 lệnh tỉ lệ số nguyên và lời ước tính theo vốn. Khối lượng tính bằng div/ngày. Không quét lại trong 25 phút. Không tự đặt lệnh.
 - **Tự quét** (ô "Tự quét [30] phút", 0 = tắt): dữ liệu cũ hơn N phút thì hỏi poe.ninja (ETag); có dữ liệu mới thì quét, chưa có thì 5 phút sau hỏi lại, cũ quá 60 phút thì quét luôn. Các lần dữ liệu đổi ghi trong `flip_auto.json`.
 
-### Đồ rớt (Linux + Wayland, hoặc Windows)
-Bấm phím tắt trong game: chụp màn hình 1 lần → OCR tên đồ → vẽ giá cạnh từng món. Không đọc bộ nhớ game, không gửi phím/chuột.
+### Giá đồ rớt / hòm đồ – phím quét (Linux + Wayland hoặc Windows, đọc bộ nhớ game)
+Bấm phím tắt trong game: app **đọc bộ nhớ game 1 lần** (~0,1 giây) rồi vẽ giá poe.ninja cạnh từng món – nhãn đồ rớt,
+unique chưa identify (lộ tên + giá), cửa sổ phần thưởng (Ritual, War Spoils…), hòm đồ / tab rương / trang bị đang mở
+(giá từng ô và tổng mỗi trang). Chỉ đọc, không gửi phím/chuột. **GGG cấm công cụ đọc bộ nhớ game – dùng là chấp nhận rủi ro.**
 
 ```fish
 sudo pacman -S --needed grim gtk3 gtk-layer-shell python-gobject python-cairo noto-fonts
@@ -104,14 +106,11 @@ pkill -f 'bin/python.*poe2-tools'; poe2-tools
 ```
 
 - COSMIC Settings → Keyboard → Custom shortcuts: thêm phím với lệnh `~/.local/bin/poe2-scan` (ghi đường dẫn đầy đủ, tab Đồ rớt có nút Copy). Server chưa chạy thì lệnh này tự bật nền.
-- Chỉnh thời gian hiện, giá tối thiểu, mức tô đỏ, cỡ chữ, độ nét OCR trong tab **Đồ rớt**.
-- **Hòm đồ và tab rương Currency, Expedition, Ritual, Essence, Fragment, Breach, Socketables, Delirium, Abyss**: đang mở thì cùng phím đó hiện giá từng ô (đã nhân số lượng) và tổng. Nhận món bằng icon (tải ~10 MB lần đầu, lưu ở `~/.config/poe2-tools/icons/`), số lượng bằng OCR; Greater/Perfect phân biệt theo dấu II/III.
-  - Unique trong hòm đồ và Favours lấy giá bản thường (Runeforged/Runemastered icon y hệt, đắt hơn), không xét roll. Không có giá: đồ rare, waystone, tablet, uncut gem (icon không cho biết level). Món chưa phân biệt được (Thaumaturgic Flux các level, vài essence gần cùng màu) hiện `?` và không cộng vào tổng.
-  - **Cửa sổ Favours (Ritual trong map)**: giá từng omen/unique và món đắt nhất. Tìm cửa sổ bằng chữ "Favours" nên cần game tiếng Anh.
-  - Rê chuột lên ô nào thì tooltip che ô đó. Các tab khác (tab thường, quad…) chưa hỗ trợ: chỉ hiện giá hòm đồ.
-  - Đổi độ phân giải hoặc nhận sai vị trí ô trong tab: xoá `icons/layout.json` để dò lại.
-- Unique chưa identify chỉ có tên base → `?` + khoảng giá; đồ trắng cùng base cũng hiện như vậy. Không có giá đồ rare.
-- Chụp bằng `grim` (COSMIC cần ≥ 1.5), dự phòng `cosmic-screenshot`. Nhiều màn hình chưa hỗ trợ.
+- Chỉnh thời gian hiện, giá tối thiểu (ex), mức tô đỏ, cỡ chữ trong tab **Đồ rớt**.
+- Bảng giá poe.ninja tải sẵn lúc mở app và tự làm mới mỗi 30 phút (mất mạng thì giữ giá cũ) → bấm phím là hiện ngay.
+- Trong hideout / town không hiện giá đồ rớt; giá hòm đồ vẫn hiện. Nhãn chỉ có tên base → `?` + khoảng giá. Không có giá đồ rare.
+- `grim` chỉ còn dùng để biết kích thước màn hình (Linux) và ảnh kiểm tra Atlas. Nhiều màn hình chưa hỗ trợ.
+- Cách cũ (chụp màn hình + OCR, nhận ô hòm đồ bằng icon) đã cất ở `archive/ocr/` – không còn chạy, không cần RapidOCR nữa.
 
 ### Atlas – chỉ hướng tới mục tiêu (Linux + Wayland hoặc Windows, đọc bộ nhớ game)
 Mở Atlas (World) rồi bấm phím tắt: app đọc danh sách node Atlas **từ bộ nhớ game** (chỉ đọc qua `/proc/<pid>/mem` hoặc `ReadProcessMemory` trên Windows, không ghi, không bấm hộ),
@@ -146,9 +145,9 @@ Port từ POE2Radar. Chỉ đọc bộ nhớ, không ghi, không bấm phím h�
 - **Cảnh báo quái nguy hiểm:** nhập mod (`Proximity, Aura+Cold`: phẩy = hoặc, `+` = có hết). Quái khớp mod được khoanh đỏ kèm tên mod.
   Danh sách mod đã gặp trong khu vực hiện ra để bấm thêm.
 - **Thanh máu** trên đầu quái magic / rare / unique (chạy cả khi đóng map lớn).
-- **Giá từ bộ nhớ:** giá cạnh nhãn đồ rớt (thay cho chụp ảnh + OCR), lộ tên và giá unique chưa identify,
+- **Giá từ bộ nhớ (tự động):** giá cạnh nhãn đồ rớt liên tục không cần bấm phím, lộ tên và giá unique chưa identify,
   giá phần thưởng Ritual / War Spoils / War Provisions, giá từng ô và tổng mỗi trang khi mở hòm đồ / tab rương /
-  trang bị (tên đúng cả Greater / Perfect, chạy nền không cần bấm phím; bật thì phím quét bỏ phần nhận icon hòm đồ).
+  trang bị (tên đúng cả Greater / Perfect, chạy nền không cần bấm phím).
 - **League mechanic:**
   - Currency Exchange: độ sâu sổ lệnh và số lượng "I Have" sẽ khớp được.
   - Trial of the Sekhemas: chấm điểm phòng và lộ trình nên đi. Có 4 kiểu chấm điểm.
@@ -204,8 +203,7 @@ Cách dùng: tắt game → nhập `Content.ggpk` (standalone, vd `/mnt/games/Pa
 | `poe2.sqlite3` | Phiên farm, map run, trade, vị trí đọc Client.txt |
 | `flip_cache.json` | Kết quả quét Flip |
 | `flip_auto.json` | ETag poe.ninja gần nhất + các lần dữ liệu đổi (tự quét Flip) |
-| `icons/` | Icon poe.ninja + tỉ lệ ô đã dò (`layout.json`) |
-| `last-scans/` | 3 lần quét gần nhất (ảnh cả màn hình + kết quả từng ô), tắt được trong tab Đồ rớt |
+| `icons/`, `last-scans/` | Của cách quét OCR cũ (`archive/ocr/`) – không còn dùng, xoá tay được |
 | `atlas-debug.jpg` | Ảnh kiểm tra phép chiếu Atlas lần bấm gần nhất (tắt được trong tab Atlas) |
 | `game-backup/` | Bản gốc file game trước khi patch |
 | `poe2-tools.log` | Log |
